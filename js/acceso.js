@@ -1,7 +1,7 @@
 // =============================================================================
-// Acceso por correo y código de un solo uso para GateFlow.
-// Las cuentas y sesiones se validan en el servidor; el navegador solo conserva
-// el token temporal de la sesión actual.
+// Acceso seguro para GateFlow: clave personal en Customer User y código de un
+// solo uso en Terminal User o recuperación. Las cuentas y sesiones se validan
+// en el servidor; el navegador solo conserva el token temporal de la sesión.
 // =============================================================================
 
 const GateFlowAcceso = (() => {
@@ -272,6 +272,7 @@ const GateFlowAcceso = (() => {
           <div class="acceso-tabs" role="tablist" aria-label="Opciones de acceso">
             <button type="button" class="activo" data-acceso-vista="ingresar">Iniciar sesión</button>
             <button type="button" data-acceso-vista="registro">Crear usuario</button>
+            <button type="button" data-acceso-vista="recuperar">Olvidé mi clave</button>
           </div>
           ${sesion && sesion.rol !== "cliente" ? `<div class="acceso-aviso">La sesión actual corresponde a <strong>Terminal User</strong>. Cierra esa sesión antes de entrar como cliente.</div>` : ""}
           <form class="acceso-formulario" data-acceso-form="ingresar">
@@ -286,6 +287,15 @@ const GateFlowAcceso = (() => {
             <label>Confirmar clave<input name="confirmar" type="password" autocomplete="new-password" minlength="8" maxlength="128" required placeholder="Repite la clave"></label>
             <label class="acceso-aceptar"><input type="checkbox" required> Acepto el uso de mis datos para crear la cuenta y gestionar mis solicitudes en GateFlow.</label>
             <button class="boton acceso-principal" type="submit" data-acceso-principal>Crear cuenta y entrar</button>
+          </form>
+          <form class="acceso-formulario" data-acceso-form="recuperar" hidden>
+            <div class="acceso-formulario-encabezado"><strong>Restablece tu acceso</strong><small>Enviaremos un código de seis dígitos al correo registrado.</small></div>
+            <label>Correo electrónico<input name="correo" type="email" autocomplete="email" required placeholder="usuario@empresa.com"></label>
+            <label>Nueva clave<input name="clave" type="password" autocomplete="new-password" minlength="8" maxlength="128" required placeholder="Mínimo 8 caracteres, letra y número"></label>
+            <label>Confirmar nueva clave<input name="confirmar" type="password" autocomplete="new-password" minlength="8" maxlength="128" required placeholder="Repite la nueva clave"></label>
+            <label data-recuperar-codigo hidden>Código recibido<input name="codigo" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000"></label>
+            <button class="boton acceso-principal" type="submit" data-acceso-principal>Enviar código de recuperación</button>
+            <button class="acceso-regresar" type="button" data-recuperar-reiniciar hidden>Usar otro correo o reenviar código</button>
           </form>
           <p class="acceso-mensaje" data-acceso-mensaje aria-live="polite"></p>
           <p class="acceso-nota">La clave se protege mediante derivación criptográfica y no se guarda en texto. Después de cinco intentos incorrectos, el acceso se bloquea temporalmente.</p>
@@ -357,6 +367,70 @@ const GateFlowAcceso = (() => {
         guardarSesion(respuesta.user, respuesta.token, respuesta.expiresAt);
         mostrarMensaje("Cuenta creada. Ya puedes vincular tu primera carga.", "ok");
         alEntrar();
+      } catch (error) {
+        mostrarMensaje(error.message, "error");
+      } finally {
+        boton.disabled = false;
+      }
+    });
+
+    const formularioRecuperar = contenedor.querySelector("[data-acceso-form='recuperar']");
+    const campoCodigoRecuperar = formularioRecuperar.querySelector("[data-recuperar-codigo]");
+    const reiniciarRecuperacion = formularioRecuperar.querySelector("[data-recuperar-reiniciar]");
+    let recuperacionSolicitada = false;
+    let correoRecuperacion = "";
+    let claveRecuperacion = "";
+
+    const prepararNuevaRecuperacion = () => {
+      recuperacionSolicitada = false;
+      correoRecuperacion = "";
+      claveRecuperacion = "";
+      campoCodigoRecuperar.hidden = true;
+      campoCodigoRecuperar.querySelector("input").required = false;
+      formularioRecuperar.querySelectorAll("input:not([name='codigo'])").forEach((campo) => { campo.readOnly = false; });
+      formularioRecuperar.querySelector("[data-acceso-principal]").textContent = "Enviar código de recuperación";
+      reiniciarRecuperacion.hidden = true;
+      mostrarMensaje("");
+    };
+
+    reiniciarRecuperacion.addEventListener("click", prepararNuevaRecuperacion);
+    formularioRecuperar.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      const datos = new FormData(formularioRecuperar);
+      const boton = formularioRecuperar.querySelector("[data-acceso-principal]");
+      const correo = String(datos.get("correo") || "").trim().toLowerCase();
+      const clave = String(datos.get("clave") || "");
+      const confirmar = String(datos.get("confirmar") || "");
+      if (!recuperacionSolicitada && clave !== confirmar) {
+        mostrarMensaje("Las claves no coinciden.", "error");
+        return;
+      }
+      boton.disabled = true;
+      try {
+        if (!recuperacionSolicitada) {
+          mostrarMensaje("Enviando código seguro…");
+          await api("/api/auth/request-code", { body: { email: correo, role: "cliente", purpose: "reset" } });
+          recuperacionSolicitada = true;
+          correoRecuperacion = correo;
+          claveRecuperacion = clave;
+          campoCodigoRecuperar.hidden = false;
+          campoCodigoRecuperar.querySelector("input").required = true;
+          formularioRecuperar.querySelectorAll("input:not([name='codigo'])").forEach((campo) => { campo.readOnly = true; });
+          boton.textContent = "Restablecer clave y entrar";
+          reiniciarRecuperacion.hidden = false;
+          campoCodigoRecuperar.querySelector("input").focus();
+          mostrarMensaje("Código enviado. Revisa tu correo; vence en 10 minutos.", "ok");
+        } else {
+          mostrarMensaje("Validando código y protegiendo la nueva clave…");
+          const respuesta = await api("/api/customer/reset-password", { body: {
+            email: correoRecuperacion,
+            code: String(datos.get("codigo") || "").trim(),
+            password: claveRecuperacion,
+          } });
+          guardarSesion(respuesta.user, respuesta.token, respuesta.expiresAt);
+          mostrarMensaje("Clave actualizada. Acceso autorizado.", "ok");
+          alEntrar();
+        }
       } catch (error) {
         mostrarMensaje(error.message, "error");
       } finally {

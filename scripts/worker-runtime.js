@@ -229,9 +229,12 @@ function nombreSesion(request) {
   catch (_) { return ""; }
 }
 
-async function enviarCodigo(env, correo, codigo, rol) {
+async function enviarCodigo(env, correo, codigo, rol, proposito = "login") {
   if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) throw new Error("EMAIL_UNAVAILABLE");
   const destino = rol === "terminal" ? "Terminal User" : "Customer User";
+  const esRecuperacion = proposito === "reset";
+  const asunto = esRecuperacion ? "Recupera tu clave de GateFlow" : "Tu código de acceso a GateFlow";
+  const accion = esRecuperacion ? "restablecer la clave de" : "entrar a";
   const respuesta = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -241,12 +244,12 @@ async function enviarCodigo(env, correo, codigo, rol) {
     body: JSON.stringify({
       from: env.RESEND_FROM_EMAIL,
       to: [correo],
-      subject: "Tu código de acceso a GateFlow",
-      text: "Tu código de acceso a " + destino + " es " + codigo + ". Vence en 10 minutos. Si no solicitaste este acceso, ignora este mensaje.",
+      subject: asunto,
+      text: "Tu código para " + accion + " " + destino + " es " + codigo + ". Vence en 10 minutos. Si no solicitaste este cambio, ignora este mensaje.",
       html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#082c3b">
-        <div style="font-size:12px;font-weight:800;letter-spacing:.12em;color:#c8172c">GATEFLOW · ACCESO SEGURO</div>
-        <h1 style="margin:14px 0 8px;font-size:25px">Código de acceso</h1>
-        <p style="line-height:1.6;color:#465b64">Utiliza este código para entrar a <strong>${destino}</strong>.</p>
+        <div style="font-size:12px;font-weight:800;letter-spacing:.12em;color:#c8172c">GATEFLOW · ${esRecuperacion ? "RECUPERACIÓN SEGURA" : "ACCESO SEGURO"}</div>
+        <h1 style="margin:14px 0 8px;font-size:25px">${esRecuperacion ? "Recupera tu clave" : "Código de acceso"}</h1>
+        <p style="line-height:1.6;color:#465b64">Utiliza este código para ${accion} <strong>${destino}</strong>.</p>
         <div style="margin:22px 0;padding:18px;border-radius:12px;background:#082c3b;color:white;text-align:center;font-size:32px;font-weight:800;letter-spacing:.22em">${codigo}</div>
         <p style="font-size:13px;color:#60747c">Vence en 10 minutos y solo puede utilizarse una vez.</p>
       </div>`,
@@ -261,7 +264,7 @@ async function solicitarCodigo(request, env) {
 
   const correo = correoNormalizado(datos.email);
   const rol = datos.role === "terminal" ? "terminal" : "cliente";
-  const proposito = datos.purpose === "register" ? "register" : "login";
+  const proposito = datos.purpose === "register" ? "register" : datos.purpose === "reset" ? "reset" : "login";
   const nombreSolicitado = String(datos.name || "").trim().slice(0, 100);
   if (!correoValido(correo)) return respuestaJson({ ok: false, message: "Escribe un correo válido." }, 400);
   if (proposito === "register" && rol !== "cliente") return respuestaJson({ ok: false, message: "Los usuarios del terminal requieren autorización administrativa." }, 403);
@@ -278,6 +281,15 @@ async function solicitarCodigo(request, env) {
   if (proposito === "register" && usuario) return respuestaJson({ ok: false, message: "Ya existe un usuario con este correo. Utiliza Iniciar sesión." }, 409);
   if (proposito === "login" && rol === "cliente" && (!usuario || usuario.role !== "cliente" || usuario.status !== "active")) {
     return respuestaJson({ ok: false, message: "No existe una cuenta Customer User con este correo." }, 404);
+  }
+  if (proposito === "reset") {
+    if (rol !== "cliente" || !usuario || usuario.role !== "cliente" || usuario.status !== "active") {
+      return respuestaJson({ ok: false, message: "No existe una cuenta Customer User activa con este correo." }, 404);
+    }
+    const credencial = await env.DB.prepare("SELECT user_id FROM customer_credentials WHERE user_id = ? LIMIT 1").bind(usuario.id).first();
+    if (!credencial) {
+      return respuestaJson({ ok: false, message: "Esta cuenta anterior todavía no tiene clave. Elige Crear usuario y completa el registro con el mismo correo." }, 409);
+    }
   }
 
   const ultimo = await env.DB.prepare("SELECT created_at FROM otp_codes WHERE email = ? AND role = ? ORDER BY created_at DESC LIMIT 1").bind(correo, rol).first();
@@ -298,7 +310,7 @@ async function solicitarCodigo(request, env) {
     .bind(id, correo, rol, proposito, nombre, hash, vence, creado).run();
 
   try {
-    await enviarCodigo(env, correo, codigo, rol);
+    await enviarCodigo(env, correo, codigo, rol, proposito);
   } catch (_) {
     await env.DB.prepare("DELETE FROM otp_codes WHERE id = ?").bind(id).run();
     return respuestaJson({
@@ -427,23 +439,37 @@ async function registrarClienteConClave(request, env) {
   if (usuario) {
     const credencial = await env.DB.prepare("SELECT user_id FROM customer_credentials WHERE user_id = ? LIMIT 1").bind(usuario.id).first();
     if (credencial) return respuestaJson({ ok: false, message: "Ya existe una cuenta con este correo. Utiliza Iniciar sesión." }, 409);
-    return respuestaJson({ ok: false, message: "Este correo pertenece a una cuenta anterior creada por código. Para protegerla, utiliza otro correo o solicita su migración al administrador." }, 409);
+    const actividad = await env.DB.prepare(`SELECT
+      (SELECT COUNT(*) FROM customer_requests WHERE user_id = ?) AS solicitudes,
+      (SELECT COUNT(*) FROM customer_cargo_links WHERE user_id = ?) AS cargas`).bind(usuario.id, usuario.id).first();
+    if (Number(actividad?.solicitudes || 0) > 0 || Number(actividad?.cargas || 0) > 0) {
+      return respuestaJson({ ok: false, message: "Esta cuenta anterior contiene actividad. Utiliza Recuperar clave para proteger y conservar su información." }, 409);
+    }
   }
 
   const ahora = new Date().toISOString();
-  const id = `GFU-${crypto.randomUUID()}`;
-  await env.DB.prepare("INSERT INTO users (id, name, email, role, status, created_at) VALUES (?, ?, ?, 'cliente', 'active', ?)")
-    .bind(id, nombre, correo, ahora).run();
-  usuario = { id, name: nombre, email: correo, role: "cliente", status: "active" };
+  if (usuario) {
+    await env.DB.prepare("UPDATE users SET name = ?, status = 'active' WHERE id = ?").bind(nombre, usuario.id).run();
+    usuario = { ...usuario, name: nombre, status: "active" };
+  } else {
+    const id = `GFU-${crypto.randomUUID()}`;
+    await env.DB.prepare("INSERT INTO users (id, name, email, role, status, created_at) VALUES (?, ?, ?, 'cliente', 'active', ?)")
+      .bind(id, nombre, correo, ahora).run();
+    usuario = { id, name: nombre, email: correo, role: "cliente", status: "active" };
+  }
 
   const salt = new Uint8Array(16);
   crypto.getRandomValues(salt);
   const saltBase64 = bytesBase64(salt);
   const claveHash = await hashClaveCliente(env, clave, saltBase64);
-  await env.DB.prepare(`INSERT INTO customer_credentials
-    (user_id, password_salt, password_hash, failed_attempts, locked_until, created_at, updated_at)
-    VALUES (?, ?, ?, 0, NULL, ?, ?)`)
-    .bind(usuario.id, saltBase64, claveHash, ahora, ahora).run();
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO customer_credentials
+      (user_id, password_salt, password_hash, failed_attempts, locked_until, created_at, updated_at)
+      VALUES (?, ?, ?, 0, NULL, ?, ?)`)
+      .bind(usuario.id, saltBase64, claveHash, ahora, ahora),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(usuario.id),
+    env.DB.prepare("DELETE FROM otp_codes WHERE email = ? AND role = 'cliente'").bind(correo),
+  ]);
   return crearSesionRespuesta(env, usuario, 201);
 }
 
@@ -475,6 +501,49 @@ async function iniciarClienteConClave(request, env) {
 
   await env.DB.prepare("UPDATE customer_credentials SET failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE user_id = ?")
     .bind(new Date().toISOString(), usuario.id).run();
+  return crearSesionRespuesta(env, usuario);
+}
+
+async function restablecerClaveCliente(request, env) {
+  const datos = await leerJson(request);
+  if (!datos) return respuestaJson({ ok: false, message: "Solicitud inválida." }, 400);
+  const correo = correoNormalizado(datos.email);
+  const codigo = String(datos.code || "").replace(/\D/g, "").slice(0, 6);
+  const clave = String(datos.password || "");
+  if (!correoValido(correo) || codigo.length !== 6) return respuestaJson({ ok: false, message: "Escribe el correo y el código de seis dígitos." }, 400);
+  if (!claveClienteValida(clave)) return respuestaJson({ ok: false, message: "La nueva clave debe tener entre 8 y 128 caracteres, con al menos una letra y un número." }, 400);
+
+  await asegurarEsquema(env);
+  const usuario = await env.DB.prepare(`SELECT u.id, u.name, u.email, u.role, u.status
+    FROM users u JOIN customer_credentials c ON c.user_id = u.id
+    WHERE u.email = ? AND u.role = 'cliente' LIMIT 1`).bind(correo).first();
+  if (!usuario || usuario.status !== "active") return respuestaJson({ ok: false, message: "No existe una cuenta Customer User activa con este correo." }, 404);
+
+  const registro = await env.DB.prepare(`SELECT id, code_hash, expires_at, attempts
+    FROM otp_codes WHERE email = ? AND role = 'cliente' AND purpose = 'reset' AND consumed_at IS NULL
+    ORDER BY created_at DESC LIMIT 1`).bind(correo).first();
+  if (!registro) return respuestaJson({ ok: false, message: "Solicita un código de recuperación nuevo." }, 404);
+  if (Date.parse(registro.expires_at) < Date.now()) return respuestaJson({ ok: false, message: "El código venció. Solicita uno nuevo." }, 410);
+  if (Number(registro.attempts) >= 5) return respuestaJson({ ok: false, message: "Superaste el número de intentos. Solicita otro código." }, 429);
+
+  const esperado = await hashHex(String(env.OTP_PEPPER || "") + ":" + correo + ":cliente:reset:" + codigo);
+  if (!comparacionConstante(esperado, registro.code_hash)) {
+    await env.DB.prepare("UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?").bind(registro.id).run();
+    return respuestaJson({ ok: false, message: "El código no es correcto." }, 401);
+  }
+
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const saltBase64 = bytesBase64(salt);
+  const claveHash = await hashClaveCliente(env, clave, saltBase64);
+  const ahora = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE otp_codes SET consumed_at = ? WHERE id = ?").bind(ahora, registro.id),
+    env.DB.prepare(`UPDATE customer_credentials SET password_salt = ?, password_hash = ?,
+      failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE user_id = ?`)
+      .bind(saltBase64, claveHash, ahora, usuario.id),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(usuario.id),
+  ]);
   return crearSesionRespuesta(env, usuario);
 }
 
@@ -848,6 +917,7 @@ export default {
       if (ruta === "/api/terminal-session") return terminalSesionPlataforma(request, env);
       if (ruta === "/api/customer/register" && request.method === "POST") return registrarClienteConClave(request, env);
       if (ruta === "/api/customer/login" && request.method === "POST") return iniciarClienteConClave(request, env);
+      if (ruta === "/api/customer/reset-password" && request.method === "POST") return restablecerClaveCliente(request, env);
       if (ruta === "/api/auth/request-code" && request.method === "POST") return solicitarCodigo(request, env);
       if (ruta === "/api/auth/verify-code" && request.method === "POST") return verificarCodigo(request, env);
       if (ruta === "/api/auth/session" && request.method === "GET") {
