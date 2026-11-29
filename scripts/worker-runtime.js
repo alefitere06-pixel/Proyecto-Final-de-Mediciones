@@ -1,5 +1,6 @@
 const RECURSOS = __RECURSOS__;
 const TIPOS = __TIPOS__;
+const ITERACIONES_CLAVE_CLIENTE = 100000;
 
 const CABECERAS_JSON = {
   "content-type": "application/json; charset=utf-8",
@@ -107,7 +108,8 @@ async function hashClaveCliente(env, clave, saltBase64) {
     name: "PBKDF2",
     hash: "SHA-256",
     salt: base64Bytes(saltBase64),
-    iterations: 120000,
+    // Cloudflare Workers admite hasta 100,000 iteraciones de PBKDF2.
+    iterations: ITERACIONES_CLAVE_CLIENTE,
   }, material, 256);
   return bytesBase64(new Uint8Array(bits));
 }
