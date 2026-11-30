@@ -439,7 +439,7 @@ MODULOS.push({
             </article>
 
             <article class="pase-whatsapp-panel">
-              <div class="pase-whatsapp-cabecera"><span class="pase-whatsapp-icono">WA</span><div><small>ALERTAS WHATSAPP</small><strong data-whatsapp-telefono>+507 6000-0000</strong></div><i>Activo</i></div>
+              <div class="pase-whatsapp-cabecera"><span class="pase-whatsapp-icono">WA</span><div><small>ALERTAS WHATSAPP</small><strong data-whatsapp-telefono>+507 6000-0000</strong></div><i>Demostración</i></div>
               <div class="pase-cola-posicion"><strong data-cola-numero>10</strong><span>camiones<br><b data-cola-etiqueta>por delante</b></span></div>
               <div class="pase-cola-progreso"><i data-whatsapp-progreso></i></div>
               <div class="pase-whatsapp-mensaje"><small>ÚLTIMO AVISO</small><strong data-whatsapp-titulo>10 camiones por delante</strong><p data-whatsapp-mensaje>Permanece en tu ubicación. Todavía no te acerques a la terminal.</p></div>

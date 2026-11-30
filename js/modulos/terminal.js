@@ -27,6 +27,7 @@ const TERMINAL_VISTAS = [
   { id: "cargas", nombre: "Expedientes" },
   { id: "mejora", nombre: "Mejora A3" },
   { id: "usuarios", nombre: "Usuarios" },
+  { id: "integraciones", nombre: "Integraciones" },
 ];
 
 function turnoTerminalActual() {
@@ -606,6 +607,74 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
   }
 }
 
+async function renderIntegracionesTerminal(panel) {
+  panel.className = "terminal-vista terminal-integraciones-vista";
+  panel.innerHTML = `
+    <section class="terminal-integraciones-cargando" aria-live="polite">
+      <span class="seccion-etiqueta">CONTROL TÉCNICO</span>
+      <h3>Comprobando las conexiones de GateFlow…</h3>
+    </section>`;
+
+  try {
+    const datos = await GateFlowAcceso.api("/api/terminal/integrations");
+    const servicios = Array.isArray(datos.integrations) ? datos.integrations : [];
+    const configurados = servicios.filter((item) => item.status === "connected").length;
+    const parciales = servicios.filter((item) => ["test", "partial"].includes(item.status)).length;
+    const pendientes = servicios.filter((item) => item.status === "pending").length;
+    const siglas = { email: "MAIL", maps: "MAP", whatsapp: "WA", dwell: "DWELL", port: "PORT" };
+    const escapar = (valor) => GateFlowAcceso.escapar(String(valor || ""));
+
+    panel.innerHTML = `
+      <section class="terminal-integraciones-cabecera">
+        <div>
+          <span class="seccion-etiqueta">GATEFLOW · ESTADO REAL DEL SISTEMA</span>
+          <h3>Centro de integraciones</h3>
+          <p>Esta pantalla distingue lo que está configurado, lo que funciona en modo de prueba y lo que aún requiere conexión. Las demostraciones nunca se presentan como servicios activos.</p>
+        </div>
+        <aside aria-label="Resumen de integraciones">
+          <div><strong>${configurados}</strong><span>Configuradas</span></div>
+          <div><strong>${parciales}</strong><span>En preparación</span></div>
+          <div><strong>${pendientes}</strong><span>Pendientes</span></div>
+        </aside>
+      </section>
+
+      <section class="terminal-integraciones-grid" aria-label="Servicios externos de GateFlow">
+        ${servicios.map((servicio) => `
+          <article class="terminal-integracion estado-${escapar(servicio.status)}">
+            <header>
+              <span class="terminal-integracion-sigla">${escapar(siglas[servicio.id] || servicio.id)}</span>
+              <b>${escapar(servicio.status_label)}</b>
+            </header>
+            <h4>${escapar(servicio.name)}</h4>
+            <p>${escapar(servicio.summary)}</p>
+            <footer><span>Siguiente paso</span><strong>${escapar(servicio.next_step)}</strong></footer>
+          </article>`).join("")}
+      </section>
+
+      <section class="terminal-integraciones-ruta">
+        <div>
+          <span class="seccion-etiqueta">RUTA DE PRODUCCIÓN</span>
+          <h3>Activación en el orden correcto</h3>
+          <p>Primero se habilitan identidad y comunicaciones; luego datos en vivo y, por último, automatización de decisiones.</p>
+        </div>
+        <ol>
+          <li><span>01</span><div><strong>Correo de dominio propio</strong><small>Códigos de acceso y recuperación para usuarios reales.</small></div></li>
+          <li><span>02</span><div><strong>Mapa y tráfico operativo</strong><small>Google Maps restringido al dominio público de GateFlow.</small></div></li>
+          <li><span>03</span><div><strong>WhatsApp Business</strong><small>Plantillas, webhook y consentimiento del transportista.</small></div></li>
+          <li><span>04</span><div><strong>Datos portuarios</strong><small>TOS, patio, Aduanas, navieras, GPS y lectura física del QR.</small></div></li>
+        </ol>
+      </section>
+      <p class="terminal-integraciones-nota">${escapar(datos.scope)} GateFlow nunca muestra claves, tokens ni secretos en esta pantalla.</p>`;
+  } catch (error) {
+    panel.innerHTML = `
+      <section class="terminal-integraciones-cargando">
+        <span class="seccion-etiqueta">CONTROL TÉCNICO</span>
+        <h3>No fue posible consultar las integraciones.</h3>
+        <p>${GateFlowAcceso.escapar(error.message)}</p>
+      </section>`;
+  }
+}
+
 async function renderTerminalUser(contenedor, estado) {
   const modulo = MODULOS.find((item) => item.id === "terminal");
   const vistaSolicitada = TERMINAL_VISTAS.some((item) => item.id === TERMINAL_ESTADO.vista) ? TERMINAL_ESTADO.vista : "resumen";
@@ -656,6 +725,7 @@ async function renderTerminalUser(contenedor, estado) {
   else if (TERMINAL_ESTADO.vista === "patio") renderPatioFlujoTerminal(panel, estado);
   else if (TERMINAL_ESTADO.vista === "cargas") renderCargasClientesTerminal(panel);
   else if (TERMINAL_ESTADO.vista === "usuarios") renderUsuariosTerminal(panel, usuario);
+  else if (TERMINAL_ESTADO.vista === "integraciones") renderIntegracionesTerminal(panel);
   else renderAnalisisTerminal(panel, TERMINAL_ESTADO.vista, estado);
 }
 

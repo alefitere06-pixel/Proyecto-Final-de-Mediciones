@@ -79,6 +79,16 @@ await DB.batch([
     .bind("GFS-TERMINAL-TEST", "GFU-TERMINAL-TEST", terminalTokenHash, future, now),
 ]);
 
+result = await api("/api/terminal/integrations");
+assert.equal(result.status, 403, "El estado de integraciones debe ser privado");
+
+result = await api("/api/terminal/integrations", { token: terminalToken });
+assert.equal(result.status, 200, JSON.stringify(result.data));
+assert.equal(result.data.integrations.find((item) => item.id === "email").status, "pending");
+assert.equal(result.data.integrations.find((item) => item.id === "maps").status, "pending");
+assert.equal(result.data.integrations.find((item) => item.id === "whatsapp").status, "pending");
+assert.ok(result.data.scope);
+
 result = await api("/api/terminal/cargo-links", { token: terminalToken, body: {
   id: cargoId, status: "ready", currentLocation: "Terminal Balboa · disponible", eta: "15 dic · 10:00", note: "Carga validada para la prueba integral.",
 } });

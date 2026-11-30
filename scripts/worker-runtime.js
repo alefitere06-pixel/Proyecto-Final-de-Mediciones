@@ -757,6 +757,82 @@ async function exigirSesionTerminal(request, env) {
   return sesion;
 }
 
+async function estadoIntegracionesTerminal(request, env) {
+  const sesion = await exigirSesionTerminal(request, env);
+  if (!sesion) return respuestaJson({ ok: false, message: "Se requiere acceso autorizado de Terminal User." }, 403);
+
+  const remitente = String(env.RESEND_FROM_EMAIL || "").trim();
+  const correoCompleto = Boolean(env.RESEND_API_KEY && remitente);
+  const correoPrueba = correoCompleto && remitente.toLowerCase().includes("onboarding@resend.dev");
+  const correoParcial = Boolean(env.RESEND_API_KEY || remitente);
+  const mapaCompleto = Boolean(env.GOOGLE_MAPS_API_KEY && env.GOOGLE_MAP_ID);
+  const mapaParcial = Boolean(env.GOOGLE_MAPS_API_KEY || env.GOOGLE_MAP_ID);
+  const whatsappCompleto = Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID);
+  const whatsappParcial = Boolean(env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_PHONE_NUMBER_ID || env.WHATSAPP_BUSINESS_ACCOUNT_ID);
+
+  const integrations = [
+    {
+      id: "email",
+      name: "Correo transaccional",
+      status: correoPrueba ? "test" : correoCompleto ? "connected" : correoParcial ? "partial" : "pending",
+      status_label: correoPrueba ? "Modo de prueba" : correoCompleto ? "Configurado" : correoParcial ? "Configuración incompleta" : "Pendiente",
+      summary: correoPrueba
+        ? "Resend funciona con su remitente de prueba, limitado al correo propietario de la cuenta."
+        : correoCompleto
+          ? "GateFlow tiene un remitente propio configurado para códigos y recuperación de acceso."
+          : "Aún no existe una configuración completa para enviar correos desde GateFlow.",
+      next_step: correoPrueba || !correoCompleto
+        ? "Verificar un dominio en Resend y cambiar el remitente de producción."
+        : "Realizar una prueba de entrega y revisar SPF, DKIM y DMARC.",
+    },
+    {
+      id: "maps",
+      name: "Google Maps y tráfico",
+      status: mapaCompleto ? "connected" : mapaParcial ? "partial" : "pending",
+      status_label: mapaCompleto ? "Configurado" : mapaParcial ? "Configuración incompleta" : "Pendiente",
+      summary: mapaCompleto
+        ? "La clave y el identificador del mapa están disponibles para la vista operativa."
+        : "El mapa real 3D y la capa de tráfico todavía no tienen todas sus credenciales.",
+      next_step: mapaCompleto
+        ? "Validar restricciones de dominio, facturación y carga de la capa de tráfico."
+        : "Crear la clave restringida y el Map ID en Google Cloud.",
+    },
+    {
+      id: "whatsapp",
+      name: "WhatsApp Business",
+      status: whatsappCompleto || whatsappParcial ? "partial" : "pending",
+      status_label: whatsappCompleto ? "Credenciales detectadas" : whatsappParcial ? "Configuración incompleta" : "Pendiente",
+      summary: whatsappCompleto
+        ? "Las credenciales base están disponibles, pero GateFlow aún no realiza envíos automáticos."
+        : "Las alertas actuales son una demostración y no se envían automáticamente por WhatsApp.",
+      next_step: "Conectar Meta Cloud API, aprobar plantillas y validar el webhook de estados.",
+    },
+    {
+      id: "dwell",
+      name: "Dwell Time del patio",
+      status: "partial",
+      status_label: "Referencia conectada",
+      summary: "GateFlow utiliza el corte académico aliado como referencia de planificación, no como telemetría en vivo.",
+      next_step: "Definir un intercambio API bidireccional con inventario, ubicación y disponibilidad del contenedor.",
+    },
+    {
+      id: "port",
+      name: "TOS, Aduanas y navieras",
+      status: "pending",
+      status_label: "Pendiente",
+      summary: "No existe todavía conexión con sistemas oficiales de terminal, Aduanas o líneas navieras.",
+      next_step: "Acordar acceso institucional, campos, frecuencia, seguridad y responsables de cada fuente.",
+    },
+  ];
+
+  return respuestaJson({
+    ok: true,
+    checked_at: new Date().toISOString(),
+    scope: "Estado de configuración del servidor; no sustituye una prueba de disponibilidad del proveedor.",
+    integrations,
+  });
+}
+
 async function listarCargasCliente(request, env) {
   const sesion = await exigirSesionCliente(request, env);
   if (!sesion) return respuestaJson({ ok: false, message: "Inicia sesión como Customer User." }, 401);
@@ -1256,6 +1332,7 @@ export default {
       if (ruta === "/api/terminal/cargo-links" && request.method === "POST") return actualizarCargaTerminal(request, env);
       if (ruta === "/api/terminal/operations" && request.method === "GET") return listarOperacionesTerminal(request, env);
       if (ruta === "/api/terminal/operations" && request.method === "POST") return actualizarOperacionTerminal(request, env);
+      if (ruta === "/api/terminal/integrations" && request.method === "GET") return estadoIntegracionesTerminal(request, env);
       if (ruta === "/api/customer/cargo-links" && request.method === "GET") return listarCargasCliente(request, env);
       if (ruta === "/api/customer/cargo-links" && request.method === "POST") return vincularCargaCliente(request, env);
       if (ruta === "/api/customer/requests" && request.method === "GET") return listarSolicitudesCliente(request, env);
