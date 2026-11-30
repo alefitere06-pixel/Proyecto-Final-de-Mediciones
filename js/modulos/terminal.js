@@ -24,7 +24,7 @@ const TERMINAL_VISTAS = [
   { id: "operacion", nombre: "Capacidad y cola" },
   { id: "ttt", nombre: "TTT" },
   { id: "citas", nombre: "Citas TAS" },
-  { id: "cargas", nombre: "Cargas de clientes" },
+  { id: "cargas", nombre: "Expedientes" },
   { id: "mejora", nombre: "Mejora A3" },
   { id: "usuarios", nombre: "Usuarios" },
 ];
@@ -485,19 +485,55 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
     ["completed", "Carga retirada"],
     ["observed", "Requiere corrección"],
   ];
-  panel.innerHTML = `<section class="terminal-usuarios-cargando" aria-live="polite">Consultando cargas vinculadas por clientes…</section>`;
+  const opcionesOperacion = [
+    ["requested", "Solicitud recibida"], ["observed", "Requiere corrección"],
+    ["approved", "Cita aprobada"], ["queued", "Fila virtual activa"],
+    ["called", "Prepararse para salir"], ["authorized", "Ingreso autorizado"],
+    ["completed", "Operación completada"], ["cancelled", "Operación cancelada"],
+  ];
+  panel.innerHTML = `<section class="terminal-usuarios-cargando" aria-live="polite">Consultando expedientes y cargas vinculadas…</section>`;
   try {
-    const datos = await GateFlowAcceso.api("/api/terminal/cargo-links");
+    const [datos, datosOperaciones] = await Promise.all([
+      GateFlowAcceso.api("/api/terminal/cargo-links"),
+      GateFlowAcceso.api("/api/terminal/operations"),
+    ]);
     const cargas = Array.isArray(datos.cargo) ? datos.cargo : [];
+    const operaciones = Array.isArray(datosOperaciones.operations) ? datosOperaciones.operations : [];
     const pendientes = cargas.filter((item) => item.status === "pending").length;
-    const disponibles = cargas.filter((item) => item.status === "ready").length;
+    const autorizados = operaciones.filter((item) => item.status === "authorized").length;
+    const enFila = operaciones.filter((item) => ["queued", "called"].includes(item.status)).length;
     panel.innerHTML = `
       <section class="terminal-cargas-vista">
         <header class="terminal-cargas-cabecera">
-          <div><span class="seccion-etiqueta">CONTROL DE TITULARIDAD Y ESTADO</span><h3>Cargas de Customer User</h3><p>Valida la relación documental del cliente y publica únicamente estados confirmados por la operación.</p></div>
-          <div class="terminal-cargas-metricas"><article><strong>${cargas.length}</strong><span>Total</span></article><article><strong>${pendientes}</strong><span>Por validar</span></article><article><strong>${disponibles}</strong><span>Disponibles</span></article></div>
+          <div><span class="seccion-etiqueta">EXPEDIENTE OPERATIVO ÚNICO</span><h3>Customer, carga, cita, fila y QR</h3><p>La terminal controla aquí el avance completo; Customer User y el pase reciben el mismo estado persistente.</p></div>
+          <div class="terminal-cargas-metricas"><article><strong>${operaciones.length}</strong><span>Expedientes</span></article><article><strong>${enFila}</strong><span>En fila</span></article><article><strong>${autorizados}</strong><span>Autorizados</span></article></div>
         </header>
         ${aviso ? `<p class="terminal-cargas-aviso">${GateFlowAcceso.escapar(aviso)}</p>` : ""}
+        <div class="terminal-expedientes-lista">
+          ${operaciones.length ? operaciones.map((item) => `
+            <article class="terminal-expediente estado-${GateFlowAcceso.escapar(item.qr_status)}">
+              <header><div><span>${GateFlowAcceso.escapar(item.id)} · ${GateFlowAcceso.escapar(item.qr_public_id)}</span><h4>${GateFlowAcceso.escapar(item.container_number)}</h4></div><b>${GateFlowAcceso.escapar(item.status_label)}</b></header>
+              <div class="terminal-carga-identidad">
+                <p><span>Cliente</span><strong>${GateFlowAcceso.escapar(item.customer_name)}</strong><small>${GateFlowAcceso.escapar(item.customer_email)}</small></p>
+                <p><span>Operación</span><strong>${GateFlowAcceso.escapar(item.operation_type)}</strong><small>${GateFlowAcceso.escapar(item.requested_date)} · ${GateFlowAcceso.escapar(item.time_slot)}</small></p>
+                <p><span>Fila virtual</span><strong>${GateFlowAcceso.escapar(item.queue_position)} por delante</strong><small>${GateFlowAcceso.escapar(item.instruction)}</small></p>
+                <p><span>Acceso</span><strong>${GateFlowAcceso.escapar(item.gate_lane || "Sin carril")}</strong><small>Placa ${GateFlowAcceso.escapar(item.vehicle_plate || "pendiente")}</small></p>
+              </div>
+              <form class="terminal-expediente-form" data-actualizar-operacion>
+                <input type="hidden" name="id" value="${GateFlowAcceso.escapar(item.id)}">
+                <label>Estado operativo<select name="estado">${opcionesOperacion.map(([valor, etiqueta]) => `<option value="${valor}" ${item.status === valor ? "selected" : ""}>${etiqueta}</option>`).join("")}</select></label>
+                <label>Transportista<input name="transportista" maxlength="90" value="${GateFlowAcceso.escapar(item.carrier_name || "")}" placeholder="Empresa transportista"></label>
+                <label>Conductor<input name="conductor" maxlength="90" value="${GateFlowAcceso.escapar(item.driver_name || "")}" placeholder="Nombre completo"></label>
+                <label>WhatsApp<input name="telefono" maxlength="24" value="${GateFlowAcceso.escapar(item.driver_phone || "")}" placeholder="+507 6000-0000"></label>
+                <label>Placa<input name="placa" maxlength="14" value="${GateFlowAcceso.escapar(item.vehicle_plate || "")}" placeholder="AB1234"></label>
+                <label>Camiones por delante<input name="posicion" type="number" min="0" max="999" value="${GateFlowAcceso.escapar(item.queue_position)}"></label>
+                <label>Carril<input name="carril" maxlength="12" value="${GateFlowAcceso.escapar(item.gate_lane || "")}" placeholder="03"></label>
+                <label class="terminal-carga-nota">Nota trazable<textarea name="nota" maxlength="260" rows="2" placeholder="Motivo del cambio o instrucción al transportista"></textarea></label>
+                <button class="boton" type="submit">Guardar estado del expediente</button>
+              </form>
+            </article>`).join("") : `<div class="terminal-usuarios-bloqueado"><h3>No hay expedientes operativos</h3><p>Aparecerán cuando un cliente validado solicite una cita para una carga habilitada.</p></div>`}
+        </div>
+        <div class="terminal-cargas-separador"><span class="seccion-etiqueta">VALIDACIÓN DOCUMENTAL</span><h3>Cargas vinculadas</h3><p>${pendientes} cargas requieren revisión de titularidad.</p></div>
         <div class="terminal-cargas-lista">
           ${cargas.length ? cargas.map((carga) => `
             <article class="terminal-carga estado-${GateFlowAcceso.escapar(carga.status)}" data-terminal-carga="${GateFlowAcceso.escapar(carga.id)}">
@@ -520,6 +556,28 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
         </div>
         <p class="cliente-referencia">GateFlow registra quién actualiza cada etapa. La conexión automática con TOS, Aduanas o navieras debe implementarse mediante sus interfaces oficiales.</p>
       </section>`;
+
+    panel.querySelectorAll("[data-actualizar-operacion]").forEach((formulario) => formulario.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      const valores = new FormData(evento.currentTarget);
+      const boton = evento.currentTarget.querySelector("button[type='submit']");
+      boton.disabled = true;
+      boton.textContent = "Guardando expediente…";
+      try {
+        const respuesta = await GateFlowAcceso.api("/api/terminal/operations", { body: {
+          id: String(valores.get("id") || ""), status: String(valores.get("estado") || ""),
+          carrierName: String(valores.get("transportista") || "").trim(), driverName: String(valores.get("conductor") || "").trim(),
+          driverPhone: String(valores.get("telefono") || "").trim(), vehiclePlate: String(valores.get("placa") || "").trim(),
+          queuePosition: Number(valores.get("posicion") || 0), gateLane: String(valores.get("carril") || "").trim(),
+          note: String(valores.get("nota") || "").trim(),
+        } });
+        await renderCargasClientesTerminal(panel, respuesta.message);
+      } catch (error) {
+        window.alert(error.message);
+        boton.disabled = false;
+        boton.textContent = "Guardar estado del expediente";
+      }
+    }));
 
     panel.querySelectorAll("[data-actualizar-carga]").forEach((formulario) => formulario.addEventListener("submit", async (evento) => {
       evento.preventDefault();

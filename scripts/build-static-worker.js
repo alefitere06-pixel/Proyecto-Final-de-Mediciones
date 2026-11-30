@@ -44,4 +44,8 @@ const codigo = plantilla
 
 fs.mkdirSync(path.dirname(salida), { recursive: true });
 fs.writeFileSync(salida, codigo, "utf8");
+const destinoOpenAI = path.join(raiz, "dist", ".openai");
+fs.mkdirSync(destinoOpenAI, { recursive: true });
+fs.copyFileSync(path.join(raiz, ".openai", "hosting.json"), path.join(destinoOpenAI, "hosting.json"));
+fs.cpSync(path.join(raiz, "drizzle"), path.join(destinoOpenAI, "drizzle"), { recursive: true, force: true });
 console.log(`Worker creado: ${archivos.length} recursos, ${fs.statSync(salida).size} bytes`);

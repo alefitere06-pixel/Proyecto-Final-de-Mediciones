@@ -30,7 +30,7 @@ async function renderCustomerUser(contenedor, estado) {
   }
 
   let cargas = [];
-  let solicitudes = [];
+  let operaciones = [];
   let vistaActiva = "seguimiento";
 
   contenedor.innerHTML = `
@@ -75,12 +75,12 @@ async function renderCustomerUser(contenedor, estado) {
   const pintarResumen = () => {
     const pendientes = cargas.filter((item) => item.status === "pending").length;
     const disponibles = cargas.filter((item) => item.status === "ready").length;
-    const solicitudesPendientes = solicitudes.filter((item) => item.status === "Pendiente de validación").length;
+    const solicitudesPendientes = operaciones.filter((item) => ["requested", "observed"].includes(item.status)).length;
     contenedor.querySelector("[data-cliente-cargas]").textContent = cargas.length;
     contenedor.querySelector("[data-cliente-validacion]").textContent = pendientes;
     contenedor.querySelector("[data-cliente-disponibles]").textContent = disponibles;
-    contenedor.querySelector("[data-cliente-total]").textContent = solicitudes.length;
-    contenedor.querySelector("[data-cliente-pendientes]").textContent = `${solicitudesPendientes} ${solicitudesPendientes === 1 ? "pendiente" : "pendientes"}`;
+    contenedor.querySelector("[data-cliente-total]").textContent = operaciones.length;
+    contenedor.querySelector("[data-cliente-pendientes]").textContent = `${solicitudesPendientes} ${solicitudesPendientes === 1 ? "por revisar" : "por revisar"}`;
   };
 
   const renderSeguimiento = () => {
@@ -217,14 +217,18 @@ async function renderCustomerUser(contenedor, estado) {
             <div class="cliente-vacio"><strong>No hay cargas habilitadas</strong><p>Vincula una carga y espera que la terminal valide la titularidad antes de solicitar una cita.</p><button type="button" class="boton" data-ir-vincular>Vincular carga</button></div>`}
         </article>
         <article class="cliente-solicitudes-panel">
-          <div class="cliente-panel-cabecera"><div><span class="seccion-etiqueta">HISTORIAL</span><h3>Mis solicitudes</h3></div></div>
+          <div class="cliente-panel-cabecera"><div><span class="seccion-etiqueta">EXPEDIENTE ÚNICO</span><h3>Mis operaciones y pases</h3></div></div>
           <div class="cliente-solicitudes">
-            ${solicitudes.length ? solicitudes.map((item) => `
-              <article class="cliente-solicitud">
-                <div><strong>${GateFlowAcceso.escapar(item.id)}</strong><span>${GateFlowAcceso.escapar(item.status)}</span></div>
-                <p>${GateFlowAcceso.escapar(item.operation)} · ${GateFlowAcceso.escapar(item.container_number)}</p>
-                <small>${GateFlowAcceso.escapar(item.preferred_date)} · ${GateFlowAcceso.escapar(item.time_slot)} · Ref. ${GateFlowAcceso.escapar(item.reference)}</small>
-                <button type="button" data-cliente-continuar="${GateFlowAcceso.escapar(item.id)}">Continuar al expediente y Pase QR →</button>
+            ${operaciones.length ? operaciones.map((item) => `
+              <article class="cliente-solicitud cliente-operacion estado-${GateFlowAcceso.escapar(item.qr_status)}">
+                <div><strong>${GateFlowAcceso.escapar(item.id)}</strong><span>${GateFlowAcceso.escapar(item.status_label)}</span></div>
+                <p>${GateFlowAcceso.escapar(item.operation_type)} · ${GateFlowAcceso.escapar(item.container_number)}</p>
+                <small>${GateFlowAcceso.escapar(item.requested_date)} · ${GateFlowAcceso.escapar(item.time_slot)} · Pase ${GateFlowAcceso.escapar(item.qr_public_id)}</small>
+                <div class="cliente-operacion-estado"><i></i><b>${GateFlowAcceso.escapar(item.instruction)}</b></div>
+                ${item.queue_position > 0 ? `<em>${GateFlowAcceso.escapar(item.queue_position)} camiones por delante</em>` : ""}
+                ${item.gate_lane ? `<em>Carril asignado: ${GateFlowAcceso.escapar(item.gate_lane)}</em>` : ""}
+                <div class="cliente-operacion-qr" data-operacion-qr="${GateFlowAcceso.escapar(item.id)}"></div>
+                <button type="button" data-cliente-continuar="${GateFlowAcceso.escapar(item.id)}">Abrir pase y trazabilidad →</button>
               </article>`).join("") : `<div class="cliente-vacio"><strong>Sin gestiones creadas</strong><p>Las solicitudes de cita y movimiento aparecerán aquí.</p></div>`}
           </div>
         </article>
@@ -232,11 +236,20 @@ async function renderCustomerUser(contenedor, estado) {
 
     panel.querySelectorAll("[data-ir-vincular]").forEach((boton) => boton.addEventListener("click", () => cambiarVista("vincular")));
     panel.querySelectorAll("[data-cliente-continuar]").forEach((boton) => boton.addEventListener("click", () => {
-      const solicitud = solicitudes.find((item) => item.id === boton.dataset.clienteContinuar);
-      if (!solicitud) return;
-      sessionStorage.setItem(CLIENTE_SOLICITUD_ACTIVA, JSON.stringify(solicitud));
+      const operacion = operaciones.find((item) => item.id === boton.dataset.clienteContinuar);
+      if (!operacion) return;
+      sessionStorage.setItem(CLIENTE_SOLICITUD_ACTIVA, JSON.stringify(operacion));
       location.hash = "#pase";
     }));
+    panel.querySelectorAll("[data-operacion-qr]").forEach((caja) => {
+      const operacion = operaciones.find((item) => item.id === caja.dataset.operacionQr);
+      if (!operacion || typeof qrcode !== "function") return;
+      const enlace = `${location.origin}${location.pathname}?pass=${encodeURIComponent(operacion.qr_public_id)}&token=${encodeURIComponent(operacion.qr_token)}#pase`;
+      const qr = qrcode(0, "M");
+      qr.addData(enlace);
+      qr.make();
+      caja.innerHTML = qr.createImgTag(3, 6, `Pase ${operacion.qr_public_id}`);
+    });
 
     const formulario = panel.querySelector("[data-cliente-formulario]");
     if (formulario) formulario.addEventListener("submit", async (evento) => {
@@ -281,12 +294,12 @@ async function renderCustomerUser(contenedor, estado) {
   }
 
   async function cargarDatos() {
-    const [cargasRespuesta, solicitudesRespuesta] = await Promise.all([
+    const [cargasRespuesta, operacionesRespuesta] = await Promise.all([
       GateFlowAcceso.api("/api/customer/cargo-links"),
-      GateFlowAcceso.api("/api/customer/requests"),
+      GateFlowAcceso.api("/api/customer/operations"),
     ]);
     cargas = Array.isArray(cargasRespuesta.cargo) ? cargasRespuesta.cargo : [];
-    solicitudes = Array.isArray(solicitudesRespuesta.requests) ? solicitudesRespuesta.requests : [];
+    operaciones = Array.isArray(operacionesRespuesta.operations) ? operacionesRespuesta.operations : [];
     pintarResumen();
   }
 

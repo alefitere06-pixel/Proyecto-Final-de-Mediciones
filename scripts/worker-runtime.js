@@ -201,6 +201,37 @@ async function asegurarEsquema(env) {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS gateflow_operations (
+      id TEXT PRIMARY KEY,
+      cargo_link_id TEXT NOT NULL,
+      customer_request_id TEXT NOT NULL UNIQUE,
+      customer_user_id TEXT NOT NULL,
+      operation_type TEXT NOT NULL,
+      requested_date TEXT NOT NULL,
+      time_slot TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'requested',
+      carrier_name TEXT NOT NULL DEFAULT '',
+      driver_name TEXT NOT NULL DEFAULT '',
+      driver_phone TEXT NOT NULL DEFAULT '',
+      vehicle_plate TEXT NOT NULL DEFAULT '',
+      queue_position INTEGER NOT NULL DEFAULT 0,
+      gate_lane TEXT NOT NULL DEFAULT '',
+      qr_public_id TEXT NOT NULL UNIQUE,
+      authorized_at TEXT,
+      expires_at TEXT,
+      completed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS operation_events (
+      id TEXT PRIMARY KEY,
+      operation_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      title TEXT NOT NULL,
+      detail TEXT NOT NULL,
+      actor TEXT NOT NULL,
+      event_at TEXT NOT NULL
+    )`),
     db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_otp_email_created ON otp_codes(email, created_at)"),
     db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash)"),
@@ -212,6 +243,10 @@ async function asegurarEsquema(env) {
     db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_cargo_owner_booking ON customer_cargo_links(user_id, container_number, booking_reference)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_cargo_events_link_event ON cargo_events(cargo_link_id, event_at)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_terminal_authorizations_status_updated ON terminal_authorizations(status, updated_at)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_operations_customer_created ON gateflow_operations(customer_user_id, created_at)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_operations_status_date ON gateflow_operations(status, requested_date, time_slot)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_operations_cargo ON gateflow_operations(cargo_link_id, updated_at)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_operation_events_operation ON operation_events(operation_id, event_at)"),
   ]);
 }
 
@@ -856,6 +891,211 @@ async function actualizarCargaTerminal(request, env) {
   return respuestaJson({ ok: true, message: `Estado actualizado: ${estado.label}.` });
 }
 
+const ESTADOS_OPERACION = {
+  requested: { label: "Solicitud recibida", qr: "red", instruction: "No acercarse a la terminal." },
+  observed: { label: "Requiere corrección", qr: "red", instruction: "Corrige la información antes de continuar." },
+  approved: { label: "Cita aprobada", qr: "red", instruction: "Espera la activación de la fila virtual." },
+  queued: { label: "Fila virtual activa", qr: "red", instruction: "Permanece en tu ubicación mientras avanza el turno." },
+  called: { label: "Prepararse para salir", qr: "yellow", instruction: "Prepárate para iniciar el traslado, pero todavía no ingreses." },
+  authorized: { label: "Ingreso autorizado", qr: "green", instruction: "Dirígete al carril asignado dentro de la vigencia del pase." },
+  completed: { label: "Operación completada", qr: "closed", instruction: "El pase fue utilizado y ya no permite otro ingreso." },
+  cancelled: { label: "Operación cancelada", qr: "closed", instruction: "El pase fue cancelado por la terminal." },
+};
+
+const TRANSICIONES_OPERACION = {
+  requested: new Set(["requested", "approved", "observed", "cancelled"]),
+  observed: new Set(["observed", "requested", "approved", "cancelled"]),
+  approved: new Set(["approved", "queued", "observed", "cancelled"]),
+  queued: new Set(["queued", "called", "approved", "cancelled"]),
+  called: new Set(["called", "authorized", "queued", "cancelled"]),
+  authorized: new Set(["authorized", "called", "completed", "cancelled"]),
+  completed: new Set(["completed"]),
+  cancelled: new Set(["cancelled", "requested"]),
+};
+
+async function tokenPaseOperacion(env, id) {
+  const secreto = String(env.GATEFLOW_QR_SECRET || env.OTP_PEPPER || "");
+  if (!secreto) throw new Error("QR_SECRET_UNAVAILABLE");
+  return (await hashHex(`${secreto}:gateflow-pass:${id}`)).slice(0, 36);
+}
+
+async function eventosOperacion(env, id) {
+  const resultado = await env.DB.prepare(`SELECT id, status, title, detail, actor, event_at
+    FROM operation_events WHERE operation_id = ? ORDER BY event_at ASC, id ASC LIMIT 100`)
+    .bind(id).all();
+  return resultado.results || [];
+}
+
+async function operacionParaCliente(env, item, incluirEventos = true, incluirActor = false) {
+  const estado = ESTADOS_OPERACION[item.status] || ESTADOS_OPERACION.requested;
+  const eventos = incluirEventos ? await eventosOperacion(env, item.id) : [];
+  return {
+    ...item,
+    status_label: estado.label,
+    qr_status: estado.qr,
+    instruction: estado.instruction,
+    qr_token: await tokenPaseOperacion(env, item.id),
+    events: incluirActor ? eventos : eventos.map(({ actor, ...evento }) => ({ ...evento, actor: "GateFlow" })),
+  };
+}
+
+async function sincronizarOperacionesLegadas(env) {
+  const pendientes = await env.DB.prepare(`SELECT r.id AS request_id, r.user_id, r.operation,
+      r.preferred_date, r.time_slot, r.created_at, r.updated_at, c.id AS cargo_link_id
+    FROM customer_requests r
+    JOIN customer_cargo_links c ON c.user_id = r.user_id
+      AND c.container_number = r.container_number
+      AND c.booking_reference = REPLACE(r.reference, ' ', '')
+    LEFT JOIN gateflow_operations o ON o.customer_request_id = r.id
+    WHERE o.id IS NULL ORDER BY r.created_at ASC LIMIT 100`).all();
+  for (const item of pendientes.results || []) {
+    const operacionId = `GFO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const paseId = `GFP-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+    const eventoId = `GFOE-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO gateflow_operations
+        (id, cargo_link_id, customer_request_id, customer_user_id, operation_type,
+         requested_date, time_slot, status, qr_public_id, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?, ?)`)
+        .bind(operacionId, item.cargo_link_id, item.request_id, item.user_id, item.operation,
+          item.preferred_date, item.time_slot, paseId, item.created_at, item.updated_at),
+      env.DB.prepare(`INSERT INTO operation_events
+        (id, operation_id, status, title, detail, actor, event_at)
+        VALUES (?, ?, 'requested', 'Solicitud importada al expediente único', ?, 'GateFlow', ?)`)
+        .bind(eventoId, operacionId, "La gestión existente quedó conectada con Terminal User y Pase QR.", item.updated_at),
+    ]);
+  }
+}
+
+async function listarOperacionesCliente(request, env) {
+  const sesion = await exigirSesionCliente(request, env);
+  if (!sesion) return respuestaJson({ ok: false, message: "Inicia sesión como Customer User." }, 401);
+  await sincronizarOperacionesLegadas(env);
+  const resultado = await env.DB.prepare(`SELECT o.id, o.cargo_link_id, o.customer_request_id,
+      o.operation_type, o.requested_date, o.time_slot, o.status, o.carrier_name,
+      o.driver_name, o.driver_phone, o.vehicle_plate, o.queue_position, o.gate_lane,
+      o.qr_public_id, o.authorized_at, o.expires_at, o.completed_at, o.created_at,
+      o.updated_at, c.container_number, c.booking_reference
+    FROM gateflow_operations o
+    JOIN customer_cargo_links c ON c.id = o.cargo_link_id
+    WHERE o.customer_user_id = ? ORDER BY o.created_at DESC LIMIT 100`)
+    .bind(sesion.id).all();
+  const operations = [];
+  for (const item of resultado.results || []) operations.push(await operacionParaCliente(env, item));
+  return respuestaJson({ ok: true, operations });
+}
+
+async function listarOperacionesTerminal(request, env) {
+  const sesion = await exigirSesionTerminal(request, env);
+  if (!sesion) return respuestaJson({ ok: false, message: "Se requiere acceso autorizado de Terminal User." }, 403);
+  await sincronizarOperacionesLegadas(env);
+  const resultado = await env.DB.prepare(`SELECT o.id, o.cargo_link_id, o.customer_request_id,
+      o.operation_type, o.requested_date, o.time_slot, o.status, o.carrier_name,
+      o.driver_name, o.driver_phone, o.vehicle_plate, o.queue_position, o.gate_lane,
+      o.qr_public_id, o.authorized_at, o.expires_at, o.completed_at, o.created_at,
+      o.updated_at, c.container_number, c.booking_reference,
+      u.name AS customer_name, u.email AS customer_email
+    FROM gateflow_operations o
+    JOIN customer_cargo_links c ON c.id = o.cargo_link_id
+    JOIN users u ON u.id = o.customer_user_id
+    ORDER BY CASE o.status
+      WHEN 'requested' THEN 0 WHEN 'observed' THEN 1 WHEN 'called' THEN 2
+      WHEN 'authorized' THEN 3 WHEN 'queued' THEN 4 ELSE 5 END,
+      o.requested_date ASC, o.time_slot ASC, o.updated_at DESC LIMIT 250`).all();
+  const operations = [];
+  for (const item of resultado.results || []) operations.push(await operacionParaCliente(env, item, true, true));
+  return respuestaJson({ ok: true, operations });
+}
+
+async function actualizarOperacionTerminal(request, env) {
+  const sesion = await exigirSesionTerminal(request, env);
+  if (!sesion) return respuestaJson({ ok: false, message: "Se requiere acceso autorizado de Terminal User." }, 403);
+  const datos = await leerJson(request);
+  if (!datos) return respuestaJson({ ok: false, message: "Solicitud inválida." }, 400);
+  const id = textoSeguro(datos.id, 40);
+  const nuevoEstado = textoSeguro(datos.status, 20);
+  const estado = ESTADOS_OPERACION[nuevoEstado];
+  const actual = await env.DB.prepare(`SELECT id, cargo_link_id, customer_request_id, status
+    FROM gateflow_operations WHERE id = ? LIMIT 1`).bind(id).first();
+  if (!actual || !estado) return respuestaJson({ ok: false, message: "Expediente o estado inválido." }, 400);
+  if (!TRANSICIONES_OPERACION[actual.status]?.has(nuevoEstado)) {
+    return respuestaJson({ ok: false, message: `No se puede pasar de ${ESTADOS_OPERACION[actual.status]?.label || actual.status} a ${estado.label}.` }, 409);
+  }
+
+  const transportista = textoSeguro(datos.carrierName, 90);
+  const conductor = textoSeguro(datos.driverName, 90);
+  const telefono = textoSeguro(datos.driverPhone, 24).replace(/[^0-9+]/g, "");
+  const placa = referenciaCarga(datos.vehiclePlate, 14);
+  const carril = textoSeguro(datos.gateLane, 12);
+  const nota = textoSeguro(datos.note, 260);
+  let posicion = Number.parseInt(datos.queuePosition, 10);
+  if (!Number.isFinite(posicion)) posicion = 0;
+  posicion = Math.max(0, Math.min(999, posicion));
+  if (nuevoEstado === "authorized") posicion = 0;
+  if (["queued", "called", "authorized"].includes(nuevoEstado) && (!conductor || telefono.length < 8 || !placa)) {
+    return respuestaJson({ ok: false, message: "Asigna conductor, WhatsApp y placa antes de activar la fila virtual." }, 400);
+  }
+  if (nuevoEstado === "authorized" && !carril) {
+    return respuestaJson({ ok: false, message: "Asigna un carril antes de autorizar el ingreso." }, 400);
+  }
+
+  const ahora = new Date().toISOString();
+  const autorizado = nuevoEstado === "authorized" ? ahora : null;
+  const expiracion = nuevoEstado === "authorized" ? new Date(Date.now() + 30 * 60 * 1000).toISOString() : null;
+  const completado = nuevoEstado === "completed" ? ahora : null;
+  const eventoId = `GFOE-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+  const estadoCarga = nuevoEstado === "completed" ? "completed" : ["approved", "queued", "called", "authorized"].includes(nuevoEstado) ? "scheduled" : null;
+  const operaciones = [
+    env.DB.prepare(`UPDATE gateflow_operations SET status = ?, carrier_name = ?, driver_name = ?,
+      driver_phone = ?, vehicle_plate = ?, queue_position = ?, gate_lane = ?,
+      authorized_at = COALESCE(?, authorized_at), expires_at = COALESCE(?, expires_at),
+      completed_at = COALESCE(?, completed_at), updated_at = ? WHERE id = ?`)
+      .bind(nuevoEstado, transportista, conductor, telefono, placa, posicion, carril, autorizado, expiracion, completado, ahora, id),
+    env.DB.prepare("UPDATE customer_requests SET status = ?, updated_at = ? WHERE id = ?")
+      .bind(estado.label, ahora, actual.customer_request_id),
+    env.DB.prepare(`INSERT INTO operation_events
+      (id, operation_id, status, title, detail, actor, event_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(eventoId, id, nuevoEstado, estado.label, nota || estado.instruction, sesion.email, ahora),
+  ];
+  if (estadoCarga) operaciones.push(env.DB.prepare(`UPDATE customer_cargo_links SET status = ?,
+    current_location = ?, updated_at = ? WHERE id = ?`).bind(estadoCarga, ESTADOS_CARGA[estadoCarga].location, ahora, actual.cargo_link_id));
+  await env.DB.batch(operaciones);
+  return respuestaJson({ ok: true, message: `${id} actualizado: ${estado.label}.`, qrStatus: estado.qr });
+}
+
+async function consultaPublicaPase(url, env) {
+  await asegurarEsquema(env);
+  const idPublico = textoSeguro(url.searchParams.get("id"), 40).toUpperCase();
+  const token = textoSeguro(url.searchParams.get("token"), 80);
+  const operacion = await env.DB.prepare(`SELECT id, operation_type, requested_date, time_slot,
+      status, driver_name, vehicle_plate, queue_position, gate_lane, qr_public_id,
+      authorized_at, expires_at, updated_at FROM gateflow_operations WHERE qr_public_id = ? LIMIT 1`)
+    .bind(idPublico).first();
+  if (!operacion || !comparacionConstante(token, await tokenPaseOperacion(env, operacion.id))) {
+    return respuestaJson({ ok: false, message: "El pase no existe o su firma no es válida." }, 404);
+  }
+  let estadoClave = operacion.status;
+  if (estadoClave === "authorized" && operacion.expires_at && Date.parse(operacion.expires_at) < Date.now()) estadoClave = "cancelled";
+  const estado = ESTADOS_OPERACION[estadoClave] || ESTADOS_OPERACION.requested;
+  return respuestaJson({ ok: true, pass: {
+    id: operacion.qr_public_id,
+    status: estadoClave,
+    status_label: estado.label,
+    qr_status: estado.qr,
+    instruction: estadoClave === "cancelled" && operacion.status === "authorized" ? "La ventana de ingreso expiró. Solicita una nueva autorización." : estado.instruction,
+    operation_type: operacion.operation_type,
+    requested_date: operacion.requested_date,
+    time_slot: operacion.time_slot,
+    driver_name: operacion.driver_name,
+    vehicle_plate: operacion.vehicle_plate,
+    queue_position: operacion.queue_position,
+    gate_lane: operacion.gate_lane,
+    authorized_at: operacion.authorized_at,
+    expires_at: operacion.expires_at,
+    updated_at: operacion.updated_at,
+  } });
+}
+
 async function listarSolicitudesCliente(request, env) {
   const sesion = await obtenerSesion(request, env);
   if (!sesion || sesion.status !== "active" || sesion.role !== "cliente") {
@@ -896,13 +1136,34 @@ async function crearSolicitudCliente(request, env) {
     return respuestaJson({ ok: false, message: "Primero vincula la carga y espera la validación de la terminal antes de solicitar el movimiento." }, 409);
   }
 
+  const operacionActiva = await env.DB.prepare(`SELECT id FROM gateflow_operations
+    WHERE cargo_link_id = ? AND status NOT IN ('completed', 'cancelled') LIMIT 1`)
+    .bind(cargaVinculada.id).first();
+  if (operacionActiva) {
+    return respuestaJson({ ok: false, message: `La carga ya tiene el expediente activo ${operacionActiva.id}. Finalízalo o cancélalo antes de crear otro.` }, 409);
+  }
+
   const ahora = new Date().toISOString();
   const id = `GFR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-  await env.DB.prepare(`INSERT INTO customer_requests
-    (id, user_id, container_number, reference, operation, preferred_date, time_slot, status, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'Pendiente de validación', ?, ?)`)
-    .bind(id, sesion.id, contenedor, referencia, operacion, fecha, franja, ahora, ahora).run();
-  return respuestaJson({ ok: true, message: "Solicitud registrada y guardada en GateFlow.", id }, 201);
+  const operacionId = `GFO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const paseId = `GFP-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+  const eventoId = `GFOE-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO customer_requests
+      (id, user_id, container_number, reference, operation, preferred_date, time_slot, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'Solicitud recibida', ?, ?)`)
+      .bind(id, sesion.id, contenedor, referencia, operacion, fecha, franja, ahora, ahora),
+    env.DB.prepare(`INSERT INTO gateflow_operations
+      (id, cargo_link_id, customer_request_id, customer_user_id, operation_type,
+       requested_date, time_slot, status, qr_public_id, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?, ?)`)
+      .bind(operacionId, cargaVinculada.id, id, sesion.id, operacion, fecha, franja, paseId, ahora, ahora),
+    env.DB.prepare(`INSERT INTO operation_events
+      (id, operation_id, status, title, detail, actor, event_at)
+      VALUES (?, ?, 'requested', 'Solicitud recibida', ?, ?, ?)`)
+      .bind(eventoId, operacionId, "La terminal debe validar capacidad, documentación y ventana operativa.", sesion.email, ahora),
+  ]);
+  return respuestaJson({ ok: true, message: "Solicitud registrada como expediente operativo en GateFlow.", id, operationId: operacionId }, 201);
 }
 
 export default {
@@ -944,14 +1205,18 @@ export default {
       }
       if (ruta === "/api/auth/logout" && request.method === "POST") return cerrarSesionApi(request, env);
       if (ruta === "/api/public/cargo-status" && request.method === "GET") return consultaPublicaCarga(url, env);
+      if (ruta === "/api/public/pass" && request.method === "GET") return consultaPublicaPase(url, env);
       if (ruta === "/api/terminal/authorizations" && request.method === "GET") return listarAutorizacionesTerminal(request, env);
       if (ruta === "/api/terminal/authorizations" && request.method === "POST") return gestionarAutorizacionTerminal(request, env);
       if (ruta === "/api/terminal/cargo-links" && request.method === "GET") return listarCargasTerminal(request, env);
       if (ruta === "/api/terminal/cargo-links" && request.method === "POST") return actualizarCargaTerminal(request, env);
+      if (ruta === "/api/terminal/operations" && request.method === "GET") return listarOperacionesTerminal(request, env);
+      if (ruta === "/api/terminal/operations" && request.method === "POST") return actualizarOperacionTerminal(request, env);
       if (ruta === "/api/customer/cargo-links" && request.method === "GET") return listarCargasCliente(request, env);
       if (ruta === "/api/customer/cargo-links" && request.method === "POST") return vincularCargaCliente(request, env);
       if (ruta === "/api/customer/requests" && request.method === "GET") return listarSolicitudesCliente(request, env);
       if (ruta === "/api/customer/requests" && request.method === "POST") return crearSolicitudCliente(request, env);
+      if (ruta === "/api/customer/operations" && request.method === "GET") return listarOperacionesCliente(request, env);
     } catch (error) {
       const sinBase = error && error.message === "DB_UNAVAILABLE";
       return respuestaJson({ ok: false, message: sinBase ? "El registro todavía se está habilitando. Intenta nuevamente en unos minutos." : "No fue posible completar la operación." }, 503);

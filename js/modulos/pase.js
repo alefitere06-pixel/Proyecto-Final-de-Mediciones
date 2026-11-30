@@ -54,6 +54,58 @@ function estadoPorPosicion(posicion) {
   };
 }
 
+async function renderPasePersistente(contenedor) {
+  const panel = contenedor.querySelector("[data-pase-persistente]");
+  if (!panel) return;
+  const parametros = new URLSearchParams(location.search);
+  const activa = solicitudCustomerActiva();
+  const id = parametros.get("pass") || activa?.qr_public_id || "";
+  const token = parametros.get("token") || activa?.qr_token || "";
+  if (!id || !token) {
+    panel.hidden = true;
+    return;
+  }
+
+  panel.hidden = false;
+  panel.innerHTML = `<div class="pase-persistente-cargando">Verificando la firma y el estado actual del pase…</div>`;
+  try {
+    const respuesta = await fetch(`/api/public/pass?id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`, { cache: "no-store" });
+    const datos = await respuesta.json();
+    if (!respuesta.ok || !datos.ok) throw new Error(datos.message || "No fue posible validar el pase.");
+    const pase = datos.pass;
+    const colores = { red: "Rojo", yellow: "Amarillo", green: "Verde", closed: "Cerrado" };
+    const enlace = `${location.origin}${location.pathname}?pass=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}#pase`;
+    panel.className = `pase-persistente estado-${pase.qr_status}`;
+    panel.innerHTML = `
+      <header><div><span class="seccion-etiqueta">PASE OPERATIVO VERIFICADO</span><h3>${GateFlowAcceso.escapar(pase.id)}</h3><p>Consulta pública firmada. El estado lo controla exclusivamente Terminal User.</p></div><b>${GateFlowAcceso.escapar(pase.status_label)}</b></header>
+      <div class="pase-persistente-grid">
+        <div class="pase-persistente-qr" data-pase-publico-qr></div>
+        <div class="pase-persistente-datos">
+          <div class="pase-persistente-semaforo"><i></i><span><small>${colores[pase.qr_status] || "Estado"}</small><strong>${GateFlowAcceso.escapar(pase.instruction)}</strong></span></div>
+          <dl>
+            <div><dt>Operación</dt><dd>${GateFlowAcceso.escapar(pase.operation_type)}</dd></div>
+            <div><dt>Ventana</dt><dd>${GateFlowAcceso.escapar(pase.requested_date)} · ${GateFlowAcceso.escapar(pase.time_slot)}</dd></div>
+            <div><dt>Conductor / placa</dt><dd>${GateFlowAcceso.escapar(pase.driver_name || "Pendiente")} · ${GateFlowAcceso.escapar(pase.vehicle_plate || "Pendiente")}</dd></div>
+            <div><dt>Fila virtual</dt><dd>${GateFlowAcceso.escapar(pase.queue_position)} camiones por delante</dd></div>
+            <div><dt>Carril</dt><dd>${GateFlowAcceso.escapar(pase.gate_lane || "Pendiente")}</dd></div>
+            <div><dt>Vigencia</dt><dd>${GateFlowAcceso.escapar(pase.expires_at ? new Date(pase.expires_at).toLocaleString("es-PA") : "Aún no autorizado")}</dd></div>
+          </dl>
+          <button class="pase-accion secundario" type="button" data-pase-actualizar>Actualizar estado</button>
+        </div>
+      </div>`;
+    if (typeof qrcode === "function") {
+      const qr = qrcode(0, "M");
+      qr.addData(enlace);
+      qr.make();
+      panel.querySelector("[data-pase-publico-qr]").innerHTML = qr.createSvgTag({ cellSize: 5, margin: 3, scalable: true, alt: `Pase verificado ${pase.id}` });
+    }
+    panel.querySelector("[data-pase-actualizar]").addEventListener("click", () => renderPasePersistente(contenedor));
+  } catch (error) {
+    panel.className = "pase-persistente estado-closed";
+    panel.innerHTML = `<div class="pase-persistente-error"><strong>Pase no válido</strong><p>${GateFlowAcceso.escapar(error.message)}</p></div>`;
+  }
+}
+
 function renderPaseQR(contenedor) {
   const s = PASE_ESTADO;
   if (s.temporizador) {
@@ -173,7 +225,7 @@ function renderPaseQR(contenedor) {
   const solicitudCustomer = solicitudCustomerActiva();
   if (solicitudCustomer && !s.expediente) {
     const formularioExpediente = contenedor.querySelector("#pase-expediente");
-    formularioExpediente.elements.referencia.value = solicitudCustomer.reference || "";
+    formularioExpediente.elements.referencia.value = solicitudCustomer.reference || solicitudCustomer.booking_reference || "";
     formularioExpediente.elements.contenedor.value = solicitudCustomer.container_number || "";
     const equivalencias = {
       "Retiro de importación": "Retiro de contenedor",
@@ -181,8 +233,8 @@ function renderPaseQR(contenedor) {
       "Vacío / devolución": "Devolución de vacío",
       "Doble transacción": "Doble transacción",
     };
-    formularioExpediente.elements.operacion.value = equivalencias[solicitudCustomer.operation] || "Retiro de contenedor";
-    contenedor.querySelector("#pase-aviso").textContent = `Solicitud ${solicitudCustomer.id} vinculada. Completa primero el registro del transportista; la operación ya está preparada.`;
+    formularioExpediente.elements.operacion.value = equivalencias[solicitudCustomer.operation || solicitudCustomer.operation_type] || "Retiro de contenedor";
+    contenedor.querySelector("#pase-aviso").textContent = `Expediente ${solicitudCustomer.id} vinculado. El estado oficial aparece en el pase verificado superior.`;
   }
 
   botones.forEach((boton) => boton.addEventListener("click", () => {
@@ -295,13 +347,15 @@ MODULOS.push({
         <div><span>03</span><strong>Fila virtual + QR</strong><small>Avisos progresivos hasta ingresar</small></div>
       </section>
 
+      <section class="pase-persistente" data-pase-persistente hidden></section>
+
       <section class="pase-flujo" id="pase-flujo">
         <nav class="pase-pasos" aria-label="Pasos del registro">
           <button type="button" data-pase-paso="1"><span>1</span>Registro</button>
           <button type="button" data-pase-paso="2"><span>2</span>Operación</button>
           <button type="button" data-pase-paso="3"><span>3</span>Turno y QR</button>
         </nav>
-        <p id="pase-aviso" class="pase-aviso" aria-live="polite">Completa el registro con datos de demostración.</p>
+        <p id="pase-aviso" class="pase-aviso" aria-live="polite">Completa el registro para explorar el flujo. Los pases oficiales se emiten desde un expediente validado por Terminal User.</p>
 
         <div class="pase-panel" data-pase-panel="1">
           <div class="pase-panel-cabecera"><span class="seccion-etiqueta">PASO 1</span><h3>Registro del transportista</h3><p>Estos datos identifican al conductor y permiten enviarle cada actualización de la fila virtual.</p></div>
@@ -378,5 +432,6 @@ MODULOS.push({
       </section>`;
 
     renderPaseQR(contenedor);
+    renderPasePersistente(contenedor);
   },
 });

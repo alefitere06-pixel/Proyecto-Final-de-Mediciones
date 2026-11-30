@@ -29,6 +29,13 @@
       "when": 1795866000000,
       "tag": "0003_customer_cargo_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795950000000,
+      "tag": "0004_gateflow_operations",
+      "breakpoints": true
     }
   ]
 }
