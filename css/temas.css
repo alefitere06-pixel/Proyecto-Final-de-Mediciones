@@ -1524,9 +1524,11 @@ body:not([data-modulo="inicio"]) #contenido-modulo::after {
    -------------------------------------------------------------------------- */
 body[data-modulo="terminal"] { --arte-modulo: url("../img/fondo-camion-muelle.webp"); }
 body[data-modulo="cliente"] { --arte-modulo: url("../img/fondo-camion-contenedor.webp"); }
-body[data-modulo="terminal"] .kpi-plegable,
-body[data-modulo="cliente"] .kpi-plegable,
-body[data-modulo="cliente"] .filtros { display: none; }
+/* Los indicadores y el día operativo pertenecen al portal Terminal User.
+   Se mantienen los nodos globales para compatibilidad, pero no se presentan
+   en las áreas públicas ni duplican el dashboard privado. */
+.filtros,
+.kpi-plegable { display: none; }
 
 .acceso-gate {
   min-height: min(720px, calc(100vh - 170px));
@@ -1630,6 +1632,10 @@ body[data-modulo="cliente"] .filtros { display: none; }
 .terminal-sesion strong, .cliente-sesion strong { color: #fff; font-size: 1.04rem; }
 .terminal-sesion small, .cliente-sesion small { color: rgba(255,255,255,.56); }
 .terminal-sesion button, .cliente-sesion button { justify-self: start; margin-top: 7px; padding: 0; border: 0; background: transparent; color: #8ee8de; font: inherit; font-size: .82rem; cursor: pointer; text-decoration: underline; }
+.terminal-dia-control { display: grid; gap: 5px; margin-top: 7px; color: rgba(255,255,255,.62); font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .045em; }
+.terminal-dia-control select { width: 100%; min-height: 38px; padding: 7px 9px; border: 1px solid rgba(255,255,255,.18); border-radius: 9px; background: rgba(255,255,255,.08); color: #fff; font: inherit; font-size: .76rem; font-weight: 650; text-transform: none; letter-spacing: 0; }
+.terminal-dia-control select:focus { outline: 2px solid rgba(101,211,201,.55); outline-offset: 2px; }
+.terminal-dia-control option { color: #102d35; background: #edf5f6; }
 .terminal-estado { display: inline-flex; gap: 8px; align-items: center; color: #b9f1ec; font-size: .76rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
 .terminal-estado i { width: 9px; height: 9px; border-radius: 50%; background: #65d3c9; box-shadow: 0 0 0 5px rgba(101,211,201,.13); }
 .terminal-estado.advertencia { color: #ffd589; }

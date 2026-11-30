@@ -567,10 +567,17 @@ async function renderTerminalUser(contenedor, estado) {
 
   const actual = simularDia(estado.dia, escenario());
   const estadoOperacion = estadoOperacionTerminal(actual);
+  const opcionesDia = DATOS.dias.map((dia) => `<option value="${dia.dia}" ${dia.dia === estado.dia ? "selected" : ""}>Día ${dia.dia} · ${dia.dia_semana} ${dia.fecha}${dia.dia_buque ? " · buque" : ""}</option>`).join("");
   contenedor.innerHTML = `
     <section class="terminal-hero">
       <div><span class="seccion-etiqueta">GATEFLOW · CONTROL OPERATIVO</span><h2>Terminal User</h2><p>Dashboard protegido para analizar indicadores, probar cambios y preparar decisiones del turno.</p></div>
-      <div class="terminal-sesion"><span class="terminal-estado ${estadoOperacion.clase}"><i></i>${estadoOperacion.texto}</span><strong data-terminal-usuario></strong><small>${turnoTerminalActual()}</small><button type="button" data-terminal-salir>Cerrar sesión</button></div>
+      <div class="terminal-sesion">
+        <span class="terminal-estado ${estadoOperacion.clase}"><i></i>${estadoOperacion.texto}</span>
+        <strong data-terminal-usuario></strong>
+        <small>${turnoTerminalActual()}</small>
+        <label class="terminal-dia-control">Día operativo<select data-terminal-dia aria-label="Seleccionar día operativo">${opcionesDia}</select></label>
+        <button type="button" data-terminal-salir>Cerrar sesión</button>
+      </div>
     </section>
     <nav class="terminal-subnav" aria-label="Áreas de Terminal User">
       ${TERMINAL_VISTAS.filter((vista) => vista.id !== "usuarios" || usuario.puedeAdministrarUsuarios).map((vista) => `<a href="#terminal/${vista.id}" class="${vista.id === TERMINAL_ESTADO.vista ? "activo" : ""}" data-terminal-vista="${vista.id}" ${vista.id === TERMINAL_ESTADO.vista ? 'aria-current="page"' : ""}>${vista.nombre}</a>`).join("")}
@@ -579,6 +586,12 @@ async function renderTerminalUser(contenedor, estado) {
 
   contenedor.querySelector("[data-terminal-usuario]").textContent = usuario.nombre;
   contenedor.querySelector("[data-terminal-salir]").addEventListener("click", () => GateFlowAcceso.cerrarSesion(() => modulo.render(contenedor, estado)));
+  contenedor.querySelector("[data-terminal-dia]").addEventListener("change", (evento) => {
+    estado.dia = Number(evento.currentTarget.value);
+    const filtroGlobal = document.getElementById("filtro-dia");
+    if (filtroGlobal) filtroGlobal.value = String(estado.dia);
+    modulo.render(contenedor, estado);
+  });
   const panel = contenedor.querySelector("[data-terminal-contenido]");
   if (TERMINAL_ESTADO.vista === "resumen") renderResumenTerminal(panel, estado, usuario);
   else if (TERMINAL_ESTADO.vista === "patio") renderPatioFlujoTerminal(panel, estado);

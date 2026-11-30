@@ -11,6 +11,17 @@ const ESTADO = {
   moduloActivo: null,
 };
 
+// Recorrido principal: solo estas secciones forman parte de la experiencia
+// visible. Los análisis detallados permanecen dentro de Terminal User.
+const MODULOS_PRINCIPALES = Object.freeze(["inicio", "mapa", "pase", "terminal", "cliente"]);
+const NOMBRES_NAVEGACION = Object.freeze({
+  inicio: "Inicio",
+  mapa: "Tráfico Balboa",
+  pase: "Transportistas y QR",
+  terminal: "Terminal User",
+  cliente: "Customer User",
+});
+
 // Las rutas analíticas ya no aparecen como páginas independientes. Si alguien
 // abre un enlace antiguo, se conserva la sección solicitada dentro de Terminal
 // User, donde la sesión por rol controla el acceso.
@@ -126,11 +137,9 @@ function pintarInfoDia() {
 // navegador y saltar de una sección a otra con <a href="#simulador">.
 function prepararPestanas() {
   const nav = document.getElementById("pestanas");
-  const principales = ["inicio", "mapa", "pase", "terminal", "cliente"];
-  const nombres = { mapa: "Mapa", pase: "Pase QR", terminal: "Terminal User", cliente: "Customer User" };
-  const visibles = principales.map((id) => MODULOS.find((m) => m.id === id)).filter(Boolean);
+  const visibles = MODULOS_PRINCIPALES.map((id) => MODULOS.find((m) => m.id === id)).filter(Boolean);
   nav.innerHTML = visibles.map((m) =>
-    `<a href="#${m.id}" data-id="${m.id}">${nombres[m.id] || m.titulo}</a>`).join("");
+    `<a href="#${m.id}" data-id="${m.id}">${NOMBRES_NAVEGACION[m.id] || m.titulo}</a>`).join("");
   window.addEventListener("hashchange", () => {
     const solicitado = location.hash.slice(1) || "inicio";
     const id = resolverRutaTerminal(solicitado);
@@ -189,13 +198,18 @@ function pintarModulo() {
   }
 
   // Migas: Inicio › Sección
+  const nombreVisible = NOMBRES_NAVEGACION[m.id] || m.titulo;
   document.getElementById("migas").innerHTML = m.id === "inicio" ? "" :
-    `<a href="#inicio">Inicio</a> <span>›</span> <strong>${m.titulo}</strong>`;
-  // Anterior / Siguiente: recorrido guiado por todas las secciones
-  const ant = MODULOS[i - 1], sig = MODULOS[i + 1];
+    `<a href="#inicio">Inicio</a> <span>›</span> <strong>${nombreVisible}</strong>`;
+  // Anterior / Siguiente: solo recorre las cinco áreas principales. Los
+  // módulos analíticos antiguos no deben aparecer fuera de Terminal User.
+  const recorrido = MODULOS_PRINCIPALES.map((id) => MODULOS.find((item) => item.id === id)).filter(Boolean);
+  const posicion = recorrido.findIndex((item) => item.id === m.id);
+  const ant = posicion > 0 ? recorrido[posicion - 1] : null;
+  const sig = posicion >= 0 ? recorrido[posicion + 1] : null;
   document.getElementById("nav-pie").innerHTML = `
-    ${ant ? `<a href="#${ant.id}" class="nav-ant">← ${ant.titulo}</a>` : "<span></span>"}
-    ${sig ? `<a href="#${sig.id}" class="nav-sig">Siguiente: ${sig.titulo} →</a>` : `<a href="#inicio" class="nav-sig">Volver al inicio ↺</a>`}`;
+    ${ant ? `<a href="#${ant.id}" class="nav-ant">← ${NOMBRES_NAVEGACION[ant.id] || ant.titulo}</a>` : "<span></span>"}
+    ${sig ? `<a href="#${sig.id}" class="nav-sig">Siguiente: ${NOMBRES_NAVEGACION[sig.id] || sig.titulo} →</a>` : `<a href="#inicio" class="nav-sig">Volver al inicio ↺</a>`}`;
 }
 
 function refrescar() {
