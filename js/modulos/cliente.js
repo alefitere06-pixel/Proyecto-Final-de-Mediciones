@@ -227,6 +227,15 @@ async function renderCustomerUser(contenedor, estado) {
                 <div class="cliente-operacion-estado"><i></i><b>${GateFlowAcceso.escapar(item.instruction)}</b></div>
                 ${item.queue_position > 0 ? `<em>${GateFlowAcceso.escapar(item.queue_position)} camiones por delante</em>` : ""}
                 ${item.gate_lane ? `<em>Carril asignado: ${GateFlowAcceso.escapar(item.gate_lane)}</em>` : ""}
+                <section class="cliente-operacion-transporte" aria-label="Transporte asignado">
+                  <span>TRANSPORTE ASIGNADO</span>
+                  ${item.driver_name || item.carrier_name || item.vehicle_plate ? `
+                    <div><small>Empresa transportista</small><strong>${GateFlowAcceso.escapar(item.carrier_name || "Pendiente")}</strong></div>
+                    <div><small>Transportista responsable</small><strong>${GateFlowAcceso.escapar(item.driver_name || "Pendiente")}</strong></div>
+                    <div><small>WhatsApp operativo</small><strong>${GateFlowAcceso.escapar(item.driver_phone || "Pendiente")}</strong></div>
+                    <div><small>Vehículo</small><strong>Placa ${GateFlowAcceso.escapar(item.vehicle_plate || "pendiente")}</strong></div>` : `
+                    <p>El transportista aún no ha completado su registro en el pase firmado.</p>`}
+                </section>
                 <div class="cliente-operacion-qr" data-operacion-qr="${GateFlowAcceso.escapar(item.id)}"></div>
                 <button type="button" data-cliente-continuar="${GateFlowAcceso.escapar(item.id)}">Abrir pase y trazabilidad →</button>
               </article>`).join("") : `<div class="cliente-vacio"><strong>Sin gestiones creadas</strong><p>Las solicitudes de cita y movimiento aparecerán aquí.</p></div>`}

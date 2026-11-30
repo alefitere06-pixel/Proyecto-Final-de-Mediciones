@@ -131,7 +131,7 @@ function renderLogistica(contenedor, estado) {
       <div class="propuesta-cuerpo">
         <ol class="propuesta-pasos">
           <li><span>01</span><div><strong>Registrar una sola vez</strong><p>Cliente, carga, transportista y documentos quedan vinculados en un expediente digital.</p></div></li>
-          <li><span>02</span><div><strong>Esperar en fila virtual</strong><p>El conductor recibe su posición y se acerca únicamente cuando la operación tiene capacidad.</p></div></li>
+          <li><span>02</span><div><strong>Esperar en fila virtual</strong><p>El transportista recibe su posición y se acerca únicamente cuando la operación tiene capacidad.</p></div></li>
           <li><span>03</span><div><strong>Ingresar con autorización</strong><p>El QR cambia a verde y la garita valida un pase completo, vigente y trazable.</p></div></li>
         </ol>
         <aside class="propuesta-valor">
@@ -353,13 +353,13 @@ function renderLogistica(contenedor, estado) {
     flujo: {
       etiqueta: "FLUJO · LLEGADA DE CAMIONES",
       titulo: "El problema no es solo cuántos llegan, sino cuándo llegan",
-      resumen: `Durante el día ${estado.dia}, el mayor movimiento ocurre cerca de las ${horaTexto(k.horaPico)}. Si muchos conductores llegan sin coordinación, la fila puede superar el espacio disponible y alcanzar la vía pública.`,
+      resumen: `Durante el día ${estado.dia}, el mayor movimiento ocurre cerca de las ${horaTexto(k.horaPico)}. Si muchos transportistas llegan sin coordinación, la fila puede superar el espacio disponible y alcanzar la vía pública.`,
       indicadores: [
         { valor: fmt(k.lqMax), texto: "Camiones en la fila máxima" },
         { valor: `${fmt(k.wqPromedio)} min`, texto: "Espera promedio" },
         { valor: enCalle > 0 ? fmt(enCalle) : "0", texto: "Camiones en la calle" },
       ],
-      accion: "Las citas y la cola virtual distribuyen las llegadas por horarios. El conductor recibe una franja y se aproxima a la garita cuando existe capacidad.",
+      accion: "Las citas y la cola virtual distribuyen las llegadas por horarios. El transportista recibe una franja y se aproxima a la garita cuando existe capacidad.",
       enlace: "Ver cómo funcionan las citas",
       destino: "#terminal/citas",
     },

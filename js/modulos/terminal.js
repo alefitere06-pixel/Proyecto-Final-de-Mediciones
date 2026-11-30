@@ -505,7 +505,7 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
     panel.innerHTML = `
       <section class="terminal-cargas-vista">
         <header class="terminal-cargas-cabecera">
-          <div><span class="seccion-etiqueta">EXPEDIENTE OPERATIVO ÚNICO</span><h3>Customer, carga, cita, fila y QR</h3><p>La terminal controla aquí el avance completo; Customer User y el pase reciben el mismo estado persistente.</p></div>
+          <div><span class="seccion-etiqueta">EXPEDIENTE OPERATIVO ÚNICO</span><h3>Cliente, transportista, carga, fila y QR</h3><p>La terminal controla la relación completa; Customer User y el Transportista reciben el mismo estado persistente.</p></div>
           <div class="terminal-cargas-metricas"><article><strong>${operaciones.length}</strong><span>Expedientes</span></article><article><strong>${enFila}</strong><span>En fila</span></article><article><strong>${autorizados}</strong><span>Autorizados</span></article></div>
         </header>
         ${aviso ? `<p class="terminal-cargas-aviso">${GateFlowAcceso.escapar(aviso)}</p>` : ""}
@@ -515,6 +515,7 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
               <header><div><span>${GateFlowAcceso.escapar(item.id)} · ${GateFlowAcceso.escapar(item.qr_public_id)}</span><h4>${GateFlowAcceso.escapar(item.container_number)}</h4></div><b>${GateFlowAcceso.escapar(item.status_label)}</b></header>
               <div class="terminal-carga-identidad">
                 <p><span>Cliente</span><strong>${GateFlowAcceso.escapar(item.customer_name)}</strong><small>${GateFlowAcceso.escapar(item.customer_email)}</small></p>
+                <p><span>Empresa transportista</span><strong>${GateFlowAcceso.escapar(item.carrier_name || "Pendiente")}</strong><small>${GateFlowAcceso.escapar(item.driver_name || "Responsable no registrado")}</small></p>
                 <p><span>Operación</span><strong>${GateFlowAcceso.escapar(item.operation_type)}</strong><small>${GateFlowAcceso.escapar(item.requested_date)} · ${GateFlowAcceso.escapar(item.time_slot)}</small></p>
                 <p><span>Fila virtual</span><strong>${GateFlowAcceso.escapar(item.queue_position)} por delante</strong><small>${GateFlowAcceso.escapar(item.instruction)}</small></p>
                 <p><span>Acceso</span><strong>${GateFlowAcceso.escapar(item.gate_lane || "Sin carril")}</strong><small>Placa ${GateFlowAcceso.escapar(item.vehicle_plate || "pendiente")}</small></p>
@@ -522,8 +523,8 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
               <form class="terminal-expediente-form" data-actualizar-operacion>
                 <input type="hidden" name="id" value="${GateFlowAcceso.escapar(item.id)}">
                 <label>Estado operativo<select name="estado">${opcionesOperacion.map(([valor, etiqueta]) => `<option value="${valor}" ${item.status === valor ? "selected" : ""}>${etiqueta}</option>`).join("")}</select></label>
-                <label>Transportista<input name="transportista" maxlength="90" value="${GateFlowAcceso.escapar(item.carrier_name || "")}" placeholder="Empresa transportista"></label>
-                <label>Conductor<input name="conductor" maxlength="90" value="${GateFlowAcceso.escapar(item.driver_name || "")}" placeholder="Nombre completo"></label>
+                <label>Empresa transportista<input name="transportista" maxlength="90" value="${GateFlowAcceso.escapar(item.carrier_name || "")}" placeholder="Empresa transportista"></label>
+                <label>Nombre del transportista<input name="conductor" maxlength="90" value="${GateFlowAcceso.escapar(item.driver_name || "")}" placeholder="Nombre completo"></label>
                 <label>WhatsApp<input name="telefono" maxlength="24" value="${GateFlowAcceso.escapar(item.driver_phone || "")}" placeholder="+507 6000-0000"></label>
                 <label>Placa<input name="placa" maxlength="14" value="${GateFlowAcceso.escapar(item.vehicle_plate || "")}" placeholder="AB1234"></label>
                 <label>Camiones por delante<input name="posicion" type="number" min="0" max="999" value="${GateFlowAcceso.escapar(item.queue_position)}"></label>

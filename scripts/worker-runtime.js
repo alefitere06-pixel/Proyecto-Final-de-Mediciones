@@ -1023,7 +1023,7 @@ async function actualizarOperacionTerminal(request, env) {
   }
 
   const transportista = textoSeguro(datos.carrierName, 90);
-  const conductor = textoSeguro(datos.driverName, 90);
+  const responsableTransporte = textoSeguro(datos.driverName, 90);
   const telefono = textoSeguro(datos.driverPhone, 24).replace(/[^0-9+]/g, "");
   const placa = referenciaCarga(datos.vehiclePlate, 14);
   const carril = textoSeguro(datos.gateLane, 12);
@@ -1032,8 +1032,8 @@ async function actualizarOperacionTerminal(request, env) {
   if (!Number.isFinite(posicion)) posicion = 0;
   posicion = Math.max(0, Math.min(999, posicion));
   if (nuevoEstado === "authorized") posicion = 0;
-  if (["queued", "called", "authorized"].includes(nuevoEstado) && (!conductor || telefono.length < 8 || !placa)) {
-    return respuestaJson({ ok: false, message: "Asigna conductor, WhatsApp y placa antes de activar la fila virtual." }, 400);
+  if (["queued", "called", "authorized"].includes(nuevoEstado) && (!responsableTransporte || telefono.length < 8 || !placa)) {
+    return respuestaJson({ ok: false, message: "Asigna transportista responsable, WhatsApp y placa antes de activar la fila virtual." }, 400);
   }
   if (nuevoEstado === "authorized" && !carril) {
     return respuestaJson({ ok: false, message: "Asigna un carril antes de autorizar el ingreso." }, 400);
@@ -1050,7 +1050,7 @@ async function actualizarOperacionTerminal(request, env) {
       driver_phone = ?, vehicle_plate = ?, queue_position = ?, gate_lane = ?,
       authorized_at = COALESCE(?, authorized_at), expires_at = COALESCE(?, expires_at),
       completed_at = COALESCE(?, completed_at), updated_at = ? WHERE id = ?`)
-      .bind(nuevoEstado, transportista, conductor, telefono, placa, posicion, carril, autorizado, expiracion, completado, ahora, id),
+      .bind(nuevoEstado, transportista, responsableTransporte, telefono, placa, posicion, carril, autorizado, expiracion, completado, ahora, id),
     env.DB.prepare("UPDATE customer_requests SET status = ?, updated_at = ? WHERE id = ?")
       .bind(estado.label, ahora, actual.customer_request_id),
     env.DB.prepare(`INSERT INTO operation_events
@@ -1067,9 +1067,14 @@ async function consultaPublicaPase(url, env) {
   await asegurarEsquema(env);
   const idPublico = textoSeguro(url.searchParams.get("id"), 40).toUpperCase();
   const token = textoSeguro(url.searchParams.get("token"), 80);
-  const operacion = await env.DB.prepare(`SELECT id, operation_type, requested_date, time_slot,
-      status, driver_name, vehicle_plate, queue_position, gate_lane, qr_public_id,
-      authorized_at, expires_at, updated_at FROM gateflow_operations WHERE qr_public_id = ? LIMIT 1`)
+  const operacion = await env.DB.prepare(`SELECT o.id, o.operation_type, o.requested_date, o.time_slot,
+      o.status, o.carrier_name, o.driver_name, o.vehicle_plate, o.queue_position, o.gate_lane,
+      o.qr_public_id, o.authorized_at, o.expires_at, o.updated_at,
+      u.name AS customer_name, c.container_number
+    FROM gateflow_operations o
+    JOIN users u ON u.id = o.customer_user_id
+    JOIN customer_cargo_links c ON c.id = o.cargo_link_id
+    WHERE o.qr_public_id = ? LIMIT 1`)
     .bind(idPublico).first();
   if (!operacion || !comparacionConstante(token, await tokenPaseOperacion(env, operacion.id))) {
     return respuestaJson({ ok: false, message: "El pase no existe o su firma no es válida." }, 404);
@@ -1084,8 +1089,11 @@ async function consultaPublicaPase(url, env) {
     qr_status: estado.qr,
     instruction: estadoClave === "cancelled" && operacion.status === "authorized" ? "La ventana de ingreso expiró. Solicita una nueva autorización." : estado.instruction,
     operation_type: operacion.operation_type,
+    customer_name: operacion.customer_name,
+    container_number: operacion.container_number,
     requested_date: operacion.requested_date,
     time_slot: operacion.time_slot,
+    carrier_name: operacion.carrier_name,
     driver_name: operacion.driver_name,
     vehicle_plate: operacion.vehicle_plate,
     queue_position: operacion.queue_position,
@@ -1111,22 +1119,22 @@ async function registrarTransportistaPase(request, env) {
     return respuestaJson({ ok: false, message: "Esta operación ya no admite cambios de transportista." }, 409);
   }
   const transportista = textoSeguro(datos.carrierName, 90);
-  const conductor = textoSeguro(datos.driverName, 90);
+  const responsableTransporte = textoSeguro(datos.driverName, 90);
   const telefono = textoSeguro(datos.driverPhone, 24).replace(/[^0-9+]/g, "");
   const placa = referenciaCarga(datos.vehiclePlate, 14);
-  if (!datos.consent || transportista.length < 2 || conductor.length < 3 || telefono.length < 8 || placa.length < 4) {
-    return respuestaJson({ ok: false, message: "Completa empresa, conductor, WhatsApp, placa y consentimiento." }, 400);
+  if (!datos.consent || transportista.length < 2 || responsableTransporte.length < 3 || telefono.length < 8 || placa.length < 4) {
+    return respuestaJson({ ok: false, message: "Completa empresa transportista, responsable, WhatsApp, placa y consentimiento." }, 400);
   }
   const ahora = new Date().toISOString();
   const eventoId = `GFOE-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
   await env.DB.batch([
     env.DB.prepare(`UPDATE gateflow_operations SET carrier_name = ?, driver_name = ?,
       driver_phone = ?, vehicle_plate = ?, updated_at = ? WHERE id = ?`)
-      .bind(transportista, conductor, telefono, placa, ahora, operacion.id),
+      .bind(transportista, responsableTransporte, telefono, placa, ahora, operacion.id),
     env.DB.prepare(`INSERT INTO operation_events
       (id, operation_id, status, title, detail, actor, event_at)
       VALUES (?, ?, ?, 'Transportista registrado', ?, 'Transportista', ?)`)
-      .bind(eventoId, operacion.id, operacion.status, `Conductor y vehículo asociados al pase ${idPublico}.`, ahora),
+      .bind(eventoId, operacion.id, operacion.status, `Transportista y vehículo asociados al pase ${idPublico}.`, ahora),
   ]);
   return respuestaJson({ ok: true, message: "Registro guardado. La terminal ya puede activar tu fila virtual." });
 }

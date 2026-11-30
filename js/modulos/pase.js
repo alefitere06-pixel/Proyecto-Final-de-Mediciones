@@ -1,7 +1,7 @@
 // =============================================================================
 // Pase GateFlow · registro del transportista, expediente, QR y avisos WhatsApp
 // -----------------------------------------------------------------------------
-// Portal exclusivo del camionero. La analítica, los KPI y los controles de la
+// Portal exclusivo del transportista. La analítica, los KPI y los controles de la
 // operación permanecen dentro de Terminal User.
 // =============================================================================
 
@@ -83,18 +83,21 @@ async function renderPasePersistente(contenedor) {
         <div class="pase-persistente-datos">
           <div class="pase-persistente-semaforo"><i></i><span><small>${colores[pase.qr_status] || "Estado"}</small><strong>${GateFlowAcceso.escapar(pase.instruction)}</strong></span></div>
           <dl>
+            <div><dt>Cliente</dt><dd>${GateFlowAcceso.escapar(pase.customer_name)}</dd></div>
+            <div><dt>Contenedor</dt><dd>${GateFlowAcceso.escapar(pase.container_number)}</dd></div>
             <div><dt>Operación</dt><dd>${GateFlowAcceso.escapar(pase.operation_type)}</dd></div>
             <div><dt>Ventana</dt><dd>${GateFlowAcceso.escapar(pase.requested_date)} · ${GateFlowAcceso.escapar(pase.time_slot)}</dd></div>
-            <div><dt>Conductor / placa</dt><dd>${GateFlowAcceso.escapar(pase.driver_name || "Pendiente")} · ${GateFlowAcceso.escapar(pase.vehicle_plate || "Pendiente")}</dd></div>
+            <div><dt>Empresa transportista</dt><dd>${GateFlowAcceso.escapar(pase.carrier_name || "Pendiente")}</dd></div>
+            <div><dt>Transportista / placa</dt><dd>${GateFlowAcceso.escapar(pase.driver_name || "Pendiente")} · ${GateFlowAcceso.escapar(pase.vehicle_plate || "Pendiente")}</dd></div>
             <div><dt>Fila virtual</dt><dd>${GateFlowAcceso.escapar(pase.queue_position)} camiones por delante</dd></div>
             <div><dt>Carril</dt><dd>${GateFlowAcceso.escapar(pase.gate_lane || "Pendiente")}</dd></div>
             <div><dt>Vigencia</dt><dd>${GateFlowAcceso.escapar(pase.expires_at ? new Date(pase.expires_at).toLocaleString("es-PA") : "Aún no autorizado")}</dd></div>
           </dl>
           ${!pase.driver_name || !pase.vehicle_plate ? `
             <form class="pase-persistente-registro" data-pase-registro>
-              <div><span class="seccion-etiqueta">REGISTRO DEL TRANSPORTISTA</span><strong>Asocia conductor y vehículo al expediente</strong></div>
-              <label>Empresa o transportista<input name="empresa" required maxlength="90" placeholder="Transportes del Istmo"></label>
-              <label>Nombre del conductor<input name="conductor" required maxlength="90" placeholder="Nombre completo"></label>
+              <div><span class="seccion-etiqueta">REGISTRO DEL TRANSPORTISTA</span><strong>Asocia el responsable y el vehículo al expediente</strong></div>
+              <label>Empresa transportista<input name="empresa" required maxlength="90" placeholder="Transportes del Istmo"></label>
+              <label>Nombre del transportista<input name="conductor" required maxlength="90" placeholder="Nombre completo"></label>
               <label>WhatsApp<input name="telefono" required maxlength="24" placeholder="+507 6000-0000"></label>
               <label>Placa<input name="placa" required maxlength="14" placeholder="AB1234"></label>
               <label class="pase-persistente-consentimiento"><input name="consentimiento" type="checkbox" required> Acepto recibir avisos operativos vinculados a este pase.</label>
@@ -365,7 +368,7 @@ MODULOS.push({
     contenedor.innerHTML = `
       <section class="pase-portada">
         <div class="pase-portada-texto">
-          <span class="seccion-etiqueta">PORTAL DEL CAMIONERO</span>
+          <span class="seccion-etiqueta">PORTAL DEL TRANSPORTISTA</span>
           <h2>Regístrate y consulta tu turno en GateFlow.</h2>
           <p>Completa una sola vez tus datos y la operación. GateFlow muestra cuándo faltan 10, 9, 8… camiones y autoriza tu traslado al gate. El envío automático por WhatsApp Business se activará cuando la cuenta empresarial quede conectada.</p>
           <div class="pase-portada-acciones"><button type="button" class="boton" data-pase-paso="1">Comenzar registro</button><a href="#pase-flujo">Ver los pasos ↓</a></div>
@@ -375,8 +378,8 @@ MODULOS.push({
 
       <div class="pase-nota"><strong>Portal del transportista.</strong> Esta sección contiene únicamente registro, cita, QR y seguimiento. La logística, estadísticas y decisiones operativas están protegidas en Terminal User.</div>
 
-      <section class="pase-aporte" aria-label="Recorrido del camionero">
-        <div><span>01</span><strong>Registro único</strong><small>Conductor, vehículo y WhatsApp</small></div>
+      <section class="pase-aporte" aria-label="Recorrido del transportista">
+        <div><span>01</span><strong>Registro único</strong><small>Transportista, vehículo y WhatsApp</small></div>
         <div><span>02</span><strong>Operación y cita</strong><small>Retiro, documentos y franja</small></div>
         <div><span>03</span><strong>Fila virtual + QR</strong><small>Avisos progresivos hasta ingresar</small></div>
       </section>
@@ -392,14 +395,14 @@ MODULOS.push({
         <p id="pase-aviso" class="pase-aviso" aria-live="polite">Completa el registro para explorar el flujo. Los pases oficiales se emiten desde un expediente validado por Terminal User.</p>
 
         <div class="pase-panel" data-pase-panel="1">
-          <div class="pase-panel-cabecera"><span class="seccion-etiqueta">PASO 1</span><h3>Registro del transportista</h3><p>Estos datos identifican al conductor y permiten enviarle cada actualización de la fila virtual.</p></div>
+          <div class="pase-panel-cabecera"><span class="seccion-etiqueta">PASO 1</span><h3>Registro del transportista</h3><p>Estos datos identifican al responsable del traslado y permiten enviarle cada actualización de la fila virtual.</p></div>
           <form id="pase-afiliacion" class="pase-formulario">
             <label>Empresa o transportista<input required name="empresa" placeholder="Ej.: Transportes del Istmo"></label>
             <label>RUC o identificación<input required name="identificacion" placeholder="Dato de ejemplo"></label>
-            <label>Nombre del conductor<input required name="conductor" placeholder="Nombre completo"></label>
+            <label>Nombre del transportista<input required name="conductor" placeholder="Nombre completo"></label>
             <label>Placa del camión<input required name="placa" placeholder="AB1234" maxlength="12"></label>
             <label>Número de WhatsApp<input required name="telefono" type="tel" placeholder="+507 6000-0000"></label>
-            <label>Correo<input required name="correo" type="email" placeholder="conductor@empresa.com"></label>
+            <label>Correo<input required name="correo" type="email" placeholder="transportista@empresa.com"></label>
             <label class="pase-consentimiento"><input required type="checkbox" name="notificaciones"><span><strong>Acepto el canal de alertas operativas</strong><small>Cuando WhatsApp Business quede conectado, GateFlow podrá enviar cambios de posición, preparación y autorización.</small></span></label>
             <p id="pase-afiliado-resumen" class="pase-resumen-linea"></p>
             <button class="pase-accion" type="submit">Registrar y continuar →</button>
@@ -462,7 +465,7 @@ MODULOS.push({
       </section>
 
       <section class="pase-separacion-roles">
-        <strong>Vista del camionero</strong><span>Registro · turno · WhatsApp · QR</span><i></i><strong>Vista de la terminal</strong><span>Logística · KPI · capacidad · decisiones</span>
+        <strong>Vista del transportista</strong><span>Registro · turno · WhatsApp · QR</span><i></i><strong>Vista de la terminal</strong><span>Logística · KPI · capacidad · decisiones</span>
       </section>`;
 
     renderPaseQR(contenedor);

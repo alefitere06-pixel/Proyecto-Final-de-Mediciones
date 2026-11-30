@@ -91,7 +91,7 @@ El módulo 5 mide cuánto aporta cada palanca (gráfico cascada).
 ### Pase GateFlow: un solo trámite de retiro
 El recorrido convierte las validaciones en un **expediente operativo persistente** que conecta Customer User,
 Terminal User y el transportista. La solicitud del cliente crea una operación trazable; la terminal aprueba la
-cita, activa la fila virtual y controla el semáforo; el conductor registra empresa, nombre, WhatsApp y placa desde
+cita, activa la fila virtual y controla el semáforo; el transportista registra empresa, responsable, WhatsApp y placa desde
 el enlace firmado del pase.
 
 El QR oficial contiene un enlace público con identificador y firma, no documentos ni referencias de la carga.
@@ -109,7 +109,7 @@ la automatización requiere conectar la cuenta empresarial autorizada.
   intentos fallidos y recuperación por correo.
 - **Terminal User:** el correo debe ser autorizado previamente por un administrador y después recibe un código
   temporal de seis dígitos. El código no sustituye la lista de autorización.
-- **Transportista:** puede registrar conductor y vehículo únicamente desde un pase firmado asociado a un
+- **Transportista:** puede registrar responsable y vehículo únicamente desde un pase firmado asociado a un
   expediente activo.
 - **Consulta pública:** muestra solo el estado general de la carga o del pase; no expone documentos, booking,
   teléfono ni datos internos del terminal.
@@ -198,7 +198,7 @@ Verificación a mano en [`docs/verificacion_manual.md`](docs/verificacion_manual
 - La clave de navegador debe restringirse al dominio publicado de GateFlow y únicamente a **Maps JavaScript API**.
   El Map ID no es secreto. Google actualiza la capa de tráfico periódicamente y su cobertura depende de la zona.
 - `img/balboa-smart-gate-hero.png` y `img/pase-smart-gate-qr.png` son ilustraciones originales generadas para
-  este proyecto. La segunda muestra al conductor usando el pase digital en una garita inteligente.
+  este proyecto. La segunda muestra al transportista usando el pase digital en una garita inteligente.
 - `img/fondo-terminal-buque.webp`, `img/fondo-camion-muelle.webp` y `img/fondo-camion-contenedor.webp` fueron
   aportadas por el equipo y se usan como fondos temáticos. Antes de una publicación externa, el grupo debe
   confirmar su fuente, licencia y permiso de uso; la primera imagen conserva una marca de agua visible.

@@ -100,23 +100,29 @@ assert.ok(operation.qr_token);
 
 result = await api("/api/public/pass/register", { body: {
   id: operation.qr_public_id, token: operation.qr_token, carrierName: "Transportes Prueba",
-  driverName: "Conductor Prueba", driverPhone: "+50760000000", vehiclePlate: "AB1234", consent: true,
+  driverName: "Transportista Prueba", driverPhone: "+50760000000", vehiclePlate: "AB1234", consent: true,
 } });
 assert.equal(result.status, 200, JSON.stringify(result.data));
 
 result = await api("/api/terminal/operations", { token: terminalToken });
 assert.equal(result.status, 200, JSON.stringify(result.data));
-assert.equal(result.data.operations[0].driver_name, "Conductor Prueba");
+assert.equal(result.data.operations[0].driver_name, "Transportista Prueba");
+assert.equal(result.data.operations[0].vehicle_plate, "AB1234");
+
+result = await api("/api/customer/operations", { token: customerToken });
+assert.equal(result.status, 200, JSON.stringify(result.data));
+assert.equal(result.data.operations[0].carrier_name, "Transportes Prueba");
+assert.equal(result.data.operations[0].driver_phone, "+50760000000");
 assert.equal(result.data.operations[0].vehicle_plate, "AB1234");
 
 result = await api("/api/terminal/operations", { token: terminalToken, body: {
-  id: operation.id, status: "authorized", driverName: "Conductor Prueba", driverPhone: "+50760000000", vehiclePlate: "AB1234", gateLane: "03",
+  id: operation.id, status: "authorized", driverName: "Transportista Prueba", driverPhone: "+50760000000", vehiclePlate: "AB1234", gateLane: "03",
 } });
 assert.equal(result.status, 409, "Debe impedir saltar de solicitud a autorización");
 
 for (const [status, position] of [["approved", 0], ["queued", 10], ["called", 3], ["authorized", 0]]) {
   result = await api("/api/terminal/operations", { token: terminalToken, body: {
-    id: operation.id, status, carrierName: "Transportes Prueba", driverName: "Conductor Prueba",
+    id: operation.id, status, carrierName: "Transportes Prueba", driverName: "Transportista Prueba",
     driverPhone: "+50760000000", vehiclePlate: "AB1234", queuePosition: position, gateLane: "03", note: `Prueba de transición ${status}`,
   } });
   assert.equal(result.status, 200, `${status}: ${JSON.stringify(result.data)}`);
@@ -126,12 +132,14 @@ result = await api(`/api/public/pass?id=${encodeURIComponent(operation.qr_public
 assert.equal(result.status, 200, JSON.stringify(result.data));
 assert.equal(result.data.pass.qr_status, "green");
 assert.equal(result.data.pass.gate_lane, "03");
+assert.equal(result.data.pass.customer_name, "Cliente Prueba");
+assert.equal(result.data.pass.container_number, "ABCD1234567");
 
 result = await api(`/api/public/pass?id=${encodeURIComponent(operation.qr_public_id)}&token=incorrecto`);
 assert.equal(result.status, 404, "Debe rechazar una firma QR incorrecta");
 
 result = await api("/api/terminal/operations", { token: terminalToken, body: {
-  id: operation.id, status: "completed", carrierName: "Transportes Prueba", driverName: "Conductor Prueba",
+  id: operation.id, status: "completed", carrierName: "Transportes Prueba", driverName: "Transportista Prueba",
   driverPhone: "+50760000000", vehiclePlate: "AB1234", queuePosition: 0, gateLane: "03", note: "Ingreso y retiro completados.",
 } });
 assert.equal(result.status, 200, JSON.stringify(result.data));

@@ -1757,6 +1757,12 @@ body[data-modulo="cliente"] { --arte-modulo: url("../img/fondo-camion-contenedor
 .cliente-operacion.estado-yellow .cliente-operacion-estado i { background: #f3b340; box-shadow: 0 0 0 4px rgba(243,179,64,.13); }
 .cliente-operacion.estado-green .cliente-operacion-estado i { background: #45c2ae; box-shadow: 0 0 0 4px rgba(69,194,174,.13); }
 .cliente-operacion em { display: inline-block; margin: 8px 8px 0 0; padding: 5px 8px; border-radius: 8px; background: rgba(255,255,255,.07); color: rgba(255,255,255,.63); font-size: .68rem; font-style: normal; }
+.cliente-operacion-transporte { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 14px; padding: 12px; border: 1px solid rgba(142,232,222,.14); border-radius: 11px; background: rgba(3,23,39,.34); }
+.cliente-operacion-transporte > span { grid-column: 1 / -1; color: #8ee8de; font-size: .61rem; font-weight: 900; letter-spacing: .13em; }
+.cliente-operacion-transporte > div { display: grid !important; gap: 2px !important; justify-content: stretch !important; }
+.cliente-operacion-transporte small { color: rgba(255,255,255,.42); font-size: .63rem; }
+.cliente-operacion-transporte strong { color: #fff; font-size: .76rem; line-height: 1.35; }
+.cliente-operacion-transporte p { grid-column: 1 / -1; margin: 0; color: rgba(255,255,255,.60); font-size: .73rem; line-height: 1.45; }
 .cliente-operacion-qr { display: inline-flex !important; margin-top: 12px; padding: 7px; border-radius: 10px; background: #fff; }
 .cliente-operacion-qr img { display: block; width: 92px; height: 92px; }
 .cliente-vacio.cliente-error { border-color: rgba(244,107,107,.32); }
@@ -2827,6 +2833,7 @@ body[data-terminal-vista="ttt"] .terminal-hero { --terminal-fondo: url("../img/g
 }
 @media (max-width: 520px) {
   .acceso-consulta-publica form, .cliente-carga-datos, .terminal-carga-identidad { grid-template-columns: 1fr; }
+  .cliente-operacion-transporte { grid-template-columns: 1fr; }
   .acceso-consulta-publica button { min-height: 42px; }
   .cliente-carga > header, .terminal-carga > header { align-items: flex-start; flex-direction: column; }
   .terminal-cargas-metricas { display: grid; grid-template-columns: repeat(3,1fr); }
