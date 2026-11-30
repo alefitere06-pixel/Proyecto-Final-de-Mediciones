@@ -84,19 +84,46 @@ El módulo 5 mide cuánto aporta cada palanca (gráfico cascada).
 | 3 | Truck Turn Time | Desglose del TTT por etapa y por hora |
 | 4 | Citas (TAS) | TAS dinámico: franjas, sin TAS vs con TAS, cumplimiento y no-show |
 | 5 | Mejora | A3 Lean y gráfico cascada de las 3 palancas |
-| 6 | Pase GateFlow | Afiliación demostrativa, expediente único de retiro y QR para simular el carril expedito |
+| 6 | Pase GateFlow | Afiliación del transportista, expediente único, fila virtual y QR firmado verificable |
 | 7 | Terminal User | Acceso por rol, ocho KPI operativos, dos gráficas de decisión, controles de escenario y todas las áreas de análisis |
 | 8 | Customer User | Cuenta de cliente, solicitudes de movimiento, citas, expediente unificado y acceso al Pase QR |
 
 ### Pase GateFlow: un solo trámite de retiro
-El nuevo recorrido convierte cinco validaciones en un solo expediente visible para el transportista:
-afiliación, cita, liberación de naviera, autorización de Aduanas y confirmación de terminal. Cuando todas
-se marcan como completas, el navegador genera un **QR demostrativo** y permite simular su lectura en la garita.
+El recorrido convierte las validaciones en un **expediente operativo persistente** que conecta Customer User,
+Terminal User y el transportista. La solicitud del cliente crea una operación trazable; la terminal aprueba la
+cita, activa la fila virtual y controla el semáforo; el conductor registra empresa, nombre, WhatsApp y placa desde
+el enlace firmado del pase.
 
-Es un prototipo académico: no guarda ni transmite los datos escritos, no consulta sistemas externos y no
-está conectado con la Autoridad Nacional de Aduanas, navieras ni terminales. El QR contiene solo un identificador
-temporal, placa, contenedor y estado de autorización. La generación local utiliza `qrcode-generator`, incluida en
-`js/lib/qrcode.js` bajo licencia MIT.
+El QR oficial contiene un enlace público con identificador y firma, no documentos ni referencias de la carga.
+Rojo significa no acercarse, amarillo prepararse, verde ingreso autorizado y cerrado impide reutilizarlo. La
+ventana verde vence a los 30 minutos. Cada cambio queda guardado en `operation_events`, y el backend impide saltar
+directamente de una solicitud a una autorización.
+
+La sección conserva una demostración local para explicar el flujo durante la defensa. La consulta oficial utiliza
+el expediente D1 y `qrcode-generator`, incluido en `js/lib/qrcode.js` bajo licencia MIT. El envío automático por
+WhatsApp Business **todavía no está activo**: GateFlow prepara el mensaje y la estructura de consentimiento, pero
+la automatización requiere conectar la cuenta empresarial autorizada.
+
+### Seguridad por tipo de usuario
+- **Customer User:** registro libre con cualquier correo válido, clave derivada con PBKDF2, bloqueo temporal por
+  intentos fallidos y recuperación por correo.
+- **Terminal User:** el correo debe ser autorizado previamente por un administrador y después recibe un código
+  temporal de seis dígitos. El código no sustituye la lista de autorización.
+- **Transportista:** puede registrar conductor y vehículo únicamente desde un pase firmado asociado a un
+  expediente activo.
+- **Consulta pública:** muestra solo el estado general de la carga o del pase; no expone documentos, booking,
+  teléfono ni datos internos del terminal.
+
+### Prueba integral reproducible
+Después de construir el Worker, la prueba recorre registro, carga, validación, expediente, afiliación del
+transportista, fila, QR verde, rechazo de firma incorrecta y cierre:
+
+```powershell
+node scripts/build-static-worker.js
+node scripts/test-operational-flow.mjs
+```
+
+Resultado esperado: `OK: registro → carga → validación → expediente → fila → QR verde → cierre`.
 
 ### Aporte de `tejadaoperaciones-star`: plan de ventanilla adicional
 El Módulo 2 permite activar una **ventanilla adicional únicamente en horas pico**
@@ -181,7 +208,7 @@ Verificación a mano en [`docs/verificacion_manual.md`](docs/verificacion_manual
 - **Nadie es dueño de un módulo.** Cualquier integrante puede tomar cualquier tarea y mejorar cualquier parte.
 - Lista de tareas en [`docs/tareas.md`](docs/tareas.md): antes de empezar, anoten su usuario en
   "Tomada por" para no trabajar los dos en lo mismo.
-- La rama principal `Proyecto-Final-mediciones` siempre funciona. Cada mejora va en su propia rama (`mejora-<tema>`, por ejemplo
+- La rama principal `main` siempre funciona. Cada mejora va en su propia rama (`mejora-<tema>`, por ejemplo
   `mejora-grafico-llegadas`) y entra por Pull Request.
 - El **otro** integrante revisa el PR (abre el dashboard y verifica un número) antes del merge.
 - Commits pequeños y frecuentes: así los dos quedan con commits propios en todo el proyecto.
