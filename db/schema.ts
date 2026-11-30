@@ -5,4 +5,6 @@ export const gateflowAuthSchema = {
   otpCodes: ["id", "email", "role", "purpose", "requested_name", "code_hash", "expires_at", "attempts", "consumed_at", "created_at"],
   sessions: ["id", "user_id", "token_hash", "expires_at", "created_at"],
   customerRequests: ["id", "user_id", "container_number", "reference", "operation", "preferred_date", "time_slot", "status", "created_at", "updated_at"],
+  gateflowOperations: ["id", "cargo_link_id", "customer_request_id", "customer_user_id", "operation_type", "requested_date", "time_slot", "status", "carrier_name", "driver_name", "driver_phone", "vehicle_plate", "queue_position", "gate_lane", "qr_public_id", "whatsapp_opt_in_at", "authorized_at", "expires_at", "completed_at", "created_at", "updated_at"],
+  whatsappNotifications: ["id", "operation_id", "event_key", "recipient", "template_name", "meta_message_id", "status", "error_code", "error_message", "created_at", "updated_at"],
 } as const;

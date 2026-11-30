@@ -217,6 +217,7 @@ async function asegurarEsquema(env) {
       queue_position INTEGER NOT NULL DEFAULT 0,
       gate_lane TEXT NOT NULL DEFAULT '',
       qr_public_id TEXT NOT NULL UNIQUE,
+      whatsapp_opt_in_at TEXT,
       authorized_at TEXT,
       expires_at TEXT,
       completed_at TEXT,
@@ -231,6 +232,19 @@ async function asegurarEsquema(env) {
       detail TEXT NOT NULL,
       actor TEXT NOT NULL,
       event_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS whatsapp_notifications (
+      id TEXT PRIMARY KEY,
+      operation_id TEXT NOT NULL,
+      event_key TEXT NOT NULL,
+      recipient TEXT NOT NULL,
+      template_name TEXT NOT NULL,
+      meta_message_id TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL,
+      error_code TEXT NOT NULL DEFAULT '',
+      error_message TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
     )`),
     db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_otp_email_created ON otp_codes(email, created_at)"),
@@ -247,6 +261,8 @@ async function asegurarEsquema(env) {
     db.prepare("CREATE INDEX IF NOT EXISTS idx_operations_status_date ON gateflow_operations(status, requested_date, time_slot)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_operations_cargo ON gateflow_operations(cargo_link_id, updated_at)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_operation_events_operation ON operation_events(operation_id, event_at)"),
+    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_whatsapp_operation_event ON whatsapp_notifications(operation_id, event_key)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_whatsapp_meta_message ON whatsapp_notifications(meta_message_id)"),
   ]);
 }
 
@@ -767,8 +783,9 @@ async function estadoIntegracionesTerminal(request, env) {
   const correoParcial = Boolean(env.RESEND_API_KEY || remitente);
   const mapaCompleto = Boolean(env.GOOGLE_MAPS_API_KEY && env.GOOGLE_MAP_ID);
   const mapaParcial = Boolean(env.GOOGLE_MAPS_API_KEY || env.GOOGLE_MAP_ID);
-  const whatsappCompleto = Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID);
-  const whatsappParcial = Boolean(env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_PHONE_NUMBER_ID || env.WHATSAPP_BUSINESS_ACCOUNT_ID);
+  const whatsapp = configuracionWhatsapp(env);
+  const whatsappParcial = Boolean(env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_PHONE_NUMBER_ID
+    || env.WHATSAPP_BUSINESS_ACCOUNT_ID || env.WHATSAPP_APP_SECRET || env.WHATSAPP_VERIFY_TOKEN);
 
   const integrations = [
     {
@@ -800,12 +817,14 @@ async function estadoIntegracionesTerminal(request, env) {
     {
       id: "whatsapp",
       name: "WhatsApp Business",
-      status: whatsappCompleto || whatsappParcial ? "partial" : "pending",
-      status_label: whatsappCompleto ? "Credenciales detectadas" : whatsappParcial ? "Configuración incompleta" : "Pendiente",
-      summary: whatsappCompleto
-        ? "Las credenciales base están disponibles, pero GateFlow aún no realiza envíos automáticos."
+      status: whatsapp.ready ? "connected" : whatsappParcial ? "partial" : "pending",
+      status_label: whatsapp.ready ? "Conectado" : whatsappParcial ? "Configuración incompleta" : "Pendiente",
+      summary: whatsapp.ready
+        ? "Meta Cloud API y el webhook están configurados para enviar avisos y recibir estados de entrega."
         : "Las alertas actuales son una demostración y no se envían automáticamente por WhatsApp.",
-      next_step: "Conectar Meta Cloud API, aprobar plantillas y validar el webhook de estados.",
+      next_step: whatsapp.ready
+        ? "Realizar un envío controlado y comprobar los estados enviado, entregado y leído."
+        : "Configurar Meta Cloud API, aprobar la plantilla y validar el webhook de estados.",
     },
     {
       id: "dwell",
@@ -995,6 +1014,179 @@ async function tokenPaseOperacion(env, id) {
   return (await hashHex(`${secreto}:gateflow-pass:${id}`)).slice(0, 36);
 }
 
+function numeroWhatsapp(valor) {
+  let numero = String(valor || "").replace(/\D/g, "");
+  if (numero.startsWith("00")) numero = numero.slice(2);
+  return numero.length >= 8 && numero.length <= 15 ? numero : "";
+}
+
+function configuracionWhatsapp(env) {
+  const config = {
+    accessToken: String(env.WHATSAPP_ACCESS_TOKEN || "").trim(),
+    phoneNumberId: String(env.WHATSAPP_PHONE_NUMBER_ID || "").trim(),
+    businessAccountId: String(env.WHATSAPP_BUSINESS_ACCOUNT_ID || "").trim(),
+    appSecret: String(env.WHATSAPP_APP_SECRET || "").trim(),
+    verifyToken: String(env.WHATSAPP_VERIFY_TOKEN || "").trim(),
+    templateName: String(env.WHATSAPP_TEMPLATE_NAME || "gateflow_operational_update").trim(),
+    templateLanguage: String(env.WHATSAPP_TEMPLATE_LANGUAGE || "es").trim(),
+    graphVersion: String(env.WHATSAPP_GRAPH_VERSION || "v27.0").trim().replace(/^\/+|\/+$/g, ""),
+  };
+  config.outboundReady = Boolean(config.accessToken && config.phoneNumberId && config.templateName);
+  config.webhookReady = Boolean(config.appSecret && config.verifyToken);
+  config.ready = config.outboundReady && config.webhookReady;
+  return config;
+}
+
+async function firmaHmacSha256Hex(secreto, bytes) {
+  const clave = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secreto),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const firma = await crypto.subtle.sign("HMAC", clave, bytes);
+  return Array.from(new Uint8Array(firma), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function notificarWhatsappOperacion(env, request, operacion) {
+  const posicion = Number(operacion.queue_position || 0);
+  let eventKey = "";
+  let evento = "";
+  let instruccion = "";
+  if (["queued", "called"].includes(operacion.status) && posicion >= 1 && posicion <= 10) {
+    eventKey = `queue:${posicion}`;
+    evento = `Posición ${posicion} en la fila virtual`;
+    instruccion = posicion <= 3
+      ? "Prepárate para iniciar el traslado cuando GateFlow lo autorice."
+      : "Permanece en tu ubicación y espera el siguiente aviso.";
+  } else if (operacion.status === "authorized") {
+    eventKey = "status:authorized";
+    evento = "Ingreso autorizado";
+    instruccion = `Dirígete al carril ${operacion.gate_lane || "asignado"} dentro de la vigencia del pase.`;
+  } else {
+    return { status: "irrelevant" };
+  }
+
+  if (!operacion.whatsapp_opt_in_at) return { status: "no_consent" };
+  const destinatario = numeroWhatsapp(operacion.driver_phone);
+  if (!destinatario) return { status: "invalid_recipient" };
+  const config = configuracionWhatsapp(env);
+  if (!config.outboundReady) return { status: "not_configured" };
+
+  const existente = await env.DB.prepare(`SELECT id, status FROM whatsapp_notifications
+    WHERE operation_id = ? AND event_key = ? LIMIT 1`).bind(operacion.id, eventKey).first();
+  if (existente) return { status: "duplicate", notificationStatus: existente.status };
+
+  const ahora = new Date().toISOString();
+  const notificacionId = `GFW-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+  await env.DB.prepare(`INSERT INTO whatsapp_notifications
+    (id, operation_id, event_key, recipient, template_name, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`)
+    .bind(notificacionId, operacion.id, eventKey, destinatario, config.templateName, ahora, ahora).run();
+
+  const url = new URL(request.url);
+  const firmaPase = await tokenPaseOperacion(env, operacion.id);
+  const enlacePase = `${url.origin}/?pass=${encodeURIComponent(operacion.qr_public_id)}&token=${encodeURIComponent(firmaPase)}#pase`;
+  const cuerpo = {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: destinatario,
+    type: "template",
+    template: {
+      name: config.templateName,
+      language: { code: config.templateLanguage },
+      components: [{
+        type: "body",
+        parameters: [
+          { type: "text", text: operacion.id },
+          { type: "text", text: operacion.driver_name || "Transportista" },
+          { type: "text", text: evento },
+          { type: "text", text: instruccion },
+          { type: "text", text: enlacePase },
+        ],
+      }],
+    },
+  };
+
+  try {
+    const respuesta = await fetch(`https://graph.facebook.com/${config.graphVersion}/${encodeURIComponent(config.phoneNumberId)}/messages`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${config.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(cuerpo),
+    });
+    let resultado = {};
+    try { resultado = await respuesta.json(); } catch (_) { resultado = {}; }
+    if (!respuesta.ok || !resultado.messages?.[0]?.id) {
+      const codigo = textoSeguro(resultado.error?.code || respuesta.status, 40);
+      const mensaje = textoSeguro(resultado.error?.message || "Meta no confirmó el envío.", 240);
+      await env.DB.prepare(`UPDATE whatsapp_notifications SET status = 'failed', error_code = ?,
+        error_message = ?, updated_at = ? WHERE id = ?`).bind(codigo, mensaje, new Date().toISOString(), notificacionId).run();
+      return { status: "failed", errorCode: codigo };
+    }
+    const metaMessageId = textoSeguro(resultado.messages[0].id, 190);
+    await env.DB.prepare(`UPDATE whatsapp_notifications SET status = 'sent', meta_message_id = ?,
+      updated_at = ? WHERE id = ?`).bind(metaMessageId, new Date().toISOString(), notificacionId).run();
+    return { status: "sent", metaMessageId };
+  } catch (error) {
+    const mensaje = textoSeguro(error?.message || "No fue posible contactar a Meta.", 240);
+    await env.DB.prepare(`UPDATE whatsapp_notifications SET status = 'failed', error_message = ?,
+      updated_at = ? WHERE id = ?`).bind(mensaje, new Date().toISOString(), notificacionId).run();
+    return { status: "failed" };
+  }
+}
+
+function estadoPublicoWhatsapp(env) {
+  return respuestaJson({ ok: true, enabled: configuracionWhatsapp(env).outboundReady });
+}
+
+async function webhookWhatsapp(request, env, url) {
+  const config = configuracionWhatsapp(env);
+  if (request.method === "GET") {
+    const modo = url.searchParams.get("hub.mode") || "";
+    const reto = url.searchParams.get("hub.challenge") || "";
+    const token = url.searchParams.get("hub.verify_token") || "";
+    if (modo === "subscribe" && config.verifyToken && comparacionConstante(token, config.verifyToken)) {
+      return new Response(reto, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+    return respuestaJson({ ok: false, message: "No fue posible verificar el webhook." }, 403);
+  }
+  if (request.method !== "POST" || !config.appSecret) return respuestaJson({ ok: false }, 403);
+  await asegurarEsquema(env);
+
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  const recibida = String(request.headers.get("x-hub-signature-256") || "").replace(/^sha256=/i, "");
+  const esperada = await firmaHmacSha256Hex(config.appSecret, bytes);
+  if (!recibida || !comparacionConstante(recibida, esperada)) {
+    return respuestaJson({ ok: false, message: "Firma de webhook inválida." }, 401);
+  }
+
+  let contenido;
+  try { contenido = JSON.parse(new TextDecoder().decode(bytes)); }
+  catch (_) { return respuestaJson({ ok: false, message: "Carga de webhook inválida." }, 400); }
+  const rangos = { pending: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
+  for (const entrada of contenido.entry || []) {
+    for (const cambio of entrada.changes || []) {
+      for (const estadoMeta of cambio.value?.statuses || []) {
+        const metaMessageId = textoSeguro(estadoMeta.id, 190);
+        const nuevoEstado = textoSeguro(estadoMeta.status, 20).toLowerCase();
+        if (!metaMessageId || !(nuevoEstado in rangos)) continue;
+        const actual = await env.DB.prepare(`SELECT id, status FROM whatsapp_notifications
+          WHERE meta_message_id = ? LIMIT 1`).bind(metaMessageId).first();
+        if (!actual || (rangos[actual.status] ?? 0) > rangos[nuevoEstado]) continue;
+        const error = estadoMeta.errors?.[0] || {};
+        await env.DB.prepare(`UPDATE whatsapp_notifications SET status = ?, error_code = ?,
+          error_message = ?, updated_at = ? WHERE id = ?`)
+          .bind(nuevoEstado, textoSeguro(error.code, 40), textoSeguro(error.title || error.message, 240), new Date().toISOString(), actual.id).run();
+      }
+    }
+  }
+  return respuestaJson({ ok: true });
+}
+
 async function eventosOperacion(env, id) {
   const resultado = await env.DB.prepare(`SELECT id, status, title, detail, actor, event_at
     FROM operation_events WHERE operation_id = ? ORDER BY event_at ASC, id ASC LIMIT 100`)
@@ -1050,7 +1242,7 @@ async function listarOperacionesCliente(request, env) {
   const resultado = await env.DB.prepare(`SELECT o.id, o.cargo_link_id, o.customer_request_id,
       o.operation_type, o.requested_date, o.time_slot, o.status, o.carrier_name,
       o.driver_name, o.driver_phone, o.vehicle_plate, o.queue_position, o.gate_lane,
-      o.qr_public_id, o.authorized_at, o.expires_at, o.completed_at, o.created_at,
+      o.qr_public_id, o.whatsapp_opt_in_at, o.authorized_at, o.expires_at, o.completed_at, o.created_at,
       o.updated_at, c.container_number, c.booking_reference
     FROM gateflow_operations o
     JOIN customer_cargo_links c ON c.id = o.cargo_link_id
@@ -1068,9 +1260,15 @@ async function listarOperacionesTerminal(request, env) {
   const resultado = await env.DB.prepare(`SELECT o.id, o.cargo_link_id, o.customer_request_id,
       o.operation_type, o.requested_date, o.time_slot, o.status, o.carrier_name,
       o.driver_name, o.driver_phone, o.vehicle_plate, o.queue_position, o.gate_lane,
-      o.qr_public_id, o.authorized_at, o.expires_at, o.completed_at, o.created_at,
+      o.qr_public_id, o.whatsapp_opt_in_at, o.authorized_at, o.expires_at, o.completed_at, o.created_at,
       o.updated_at, c.container_number, c.booking_reference,
-      u.name AS customer_name, u.email AS customer_email
+      u.name AS customer_name, u.email AS customer_email,
+      (SELECT n.status FROM whatsapp_notifications n WHERE n.operation_id = o.id
+        ORDER BY n.updated_at DESC, n.id DESC LIMIT 1) AS whatsapp_status,
+      (SELECT n.event_key FROM whatsapp_notifications n WHERE n.operation_id = o.id
+        ORDER BY n.updated_at DESC, n.id DESC LIMIT 1) AS whatsapp_event_key,
+      (SELECT n.error_message FROM whatsapp_notifications n WHERE n.operation_id = o.id
+        ORDER BY n.updated_at DESC, n.id DESC LIMIT 1) AS whatsapp_error_message
     FROM gateflow_operations o
     JOIN customer_cargo_links c ON c.id = o.cargo_link_id
     JOIN users u ON u.id = o.customer_user_id
@@ -1136,7 +1334,24 @@ async function actualizarOperacionTerminal(request, env) {
   if (estadoCarga) operaciones.push(env.DB.prepare(`UPDATE customer_cargo_links SET status = ?,
     current_location = ?, updated_at = ? WHERE id = ?`).bind(estadoCarga, ESTADOS_CARGA[estadoCarga].location, ahora, actual.cargo_link_id));
   await env.DB.batch(operaciones);
-  return respuestaJson({ ok: true, message: `${id} actualizado: ${estado.label}.`, qrStatus: estado.qr });
+  const operacionActualizada = await env.DB.prepare(`SELECT id, status, driver_name, driver_phone,
+    queue_position, gate_lane, qr_public_id, whatsapp_opt_in_at FROM gateflow_operations
+    WHERE id = ? LIMIT 1`).bind(id).first();
+  const avisoWhatsapp = await notificarWhatsappOperacion(env, request, operacionActualizada);
+  const mensajesWhatsapp = {
+    sent: " Aviso de WhatsApp enviado.",
+    duplicate: " Ese aviso de WhatsApp ya había sido enviado.",
+    failed: " El expediente se guardó, pero WhatsApp no pudo enviarse; revisa Integraciones.",
+    not_configured: " WhatsApp todavía requiere configuración en Integraciones.",
+    no_consent: " El transportista aún no ha autorizado los avisos por WhatsApp.",
+    invalid_recipient: " El número de WhatsApp no es válido.",
+  };
+  return respuestaJson({
+    ok: true,
+    message: `${id} actualizado: ${estado.label}.${mensajesWhatsapp[avisoWhatsapp.status] || ""}`,
+    qrStatus: estado.qr,
+    whatsapp: avisoWhatsapp.status,
+  });
 }
 
 async function consultaPublicaPase(url, env) {
@@ -1205,8 +1420,8 @@ async function registrarTransportistaPase(request, env) {
   const eventoId = `GFOE-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
   await env.DB.batch([
     env.DB.prepare(`UPDATE gateflow_operations SET carrier_name = ?, driver_name = ?,
-      driver_phone = ?, vehicle_plate = ?, updated_at = ? WHERE id = ?`)
-      .bind(transportista, responsableTransporte, telefono, placa, ahora, operacion.id),
+      driver_phone = ?, vehicle_plate = ?, whatsapp_opt_in_at = ?, updated_at = ? WHERE id = ?`)
+      .bind(transportista, responsableTransporte, telefono, placa, ahora, ahora, operacion.id),
     env.DB.prepare(`INSERT INTO operation_events
       (id, operation_id, status, title, detail, actor, event_at)
       VALUES (?, ?, ?, 'Transportista registrado', ?, 'Transportista', ?)`)
@@ -1296,6 +1511,8 @@ export default {
         const mapId = env.GOOGLE_MAP_ID || "";
         return respuestaJson({ enabled: Boolean(apiKey && mapId), apiKey, mapId });
       }
+      if (ruta === "/api/public/whatsapp-status" && request.method === "GET") return estadoPublicoWhatsapp(env);
+      if (ruta === "/api/whatsapp/webhook") return webhookWhatsapp(request, env, url);
       if (ruta === "/api/terminal-session") return terminalSesionPlataforma(request, env);
       if (ruta === "/api/customer/register" && request.method === "POST") return registrarClienteConClave(request, env);
       if (ruta === "/api/customer/login" && request.method === "POST") return iniciarClienteConClave(request, env);

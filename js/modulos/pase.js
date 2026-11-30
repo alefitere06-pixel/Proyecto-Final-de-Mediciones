@@ -370,7 +370,7 @@ MODULOS.push({
         <div class="pase-portada-texto">
           <span class="seccion-etiqueta">PORTAL DEL TRANSPORTISTA</span>
           <h2>Regístrate y consulta tu turno en GateFlow.</h2>
-          <p>Completa una sola vez tus datos y la operación. GateFlow muestra cuándo faltan 10, 9, 8… camiones y autoriza tu traslado al gate. El envío automático por WhatsApp Business se activará cuando la cuenta empresarial quede conectada.</p>
+          <p>Completa una sola vez tus datos y la operación. GateFlow muestra cuándo faltan 10, 9, 8… camiones y autoriza tu traslado al gate. Los expedientes oficiales pueden recibir avisos automáticos mediante WhatsApp Business.</p>
           <div class="pase-portada-acciones"><button type="button" class="boton" data-pase-paso="1">Comenzar registro</button><a href="#pase-flujo">Ver los pasos ↓</a></div>
         </div>
         <div class="pase-beneficio"><strong>Fila virtual</strong><span>avisos desde</span><b>10 → 0</b></div>
@@ -403,7 +403,7 @@ MODULOS.push({
             <label>Placa del camión<input required name="placa" placeholder="AB1234" maxlength="12"></label>
             <label>Número de WhatsApp<input required name="telefono" type="tel" placeholder="+507 6000-0000"></label>
             <label>Correo<input required name="correo" type="email" placeholder="transportista@empresa.com"></label>
-            <label class="pase-consentimiento"><input required type="checkbox" name="notificaciones"><span><strong>Acepto el canal de alertas operativas</strong><small>Cuando WhatsApp Business quede conectado, GateFlow podrá enviar cambios de posición, preparación y autorización.</small></span></label>
+            <label class="pase-consentimiento"><input required type="checkbox" name="notificaciones"><span><strong>Acepto el canal de alertas operativas</strong><small>GateFlow podrá enviar cambios de posición, preparación y autorización mediante el canal empresarial habilitado.</small></span></label>
             <p id="pase-afiliado-resumen" class="pase-resumen-linea"></p>
             <button class="pase-accion" type="submit">Registrar y continuar →</button>
           </form>
@@ -439,7 +439,7 @@ MODULOS.push({
             </article>
 
             <article class="pase-whatsapp-panel">
-              <div class="pase-whatsapp-cabecera"><span class="pase-whatsapp-icono">WA</span><div><small>ALERTAS WHATSAPP</small><strong data-whatsapp-telefono>+507 6000-0000</strong></div><i>Demostración</i></div>
+              <div class="pase-whatsapp-cabecera"><span class="pase-whatsapp-icono">WA</span><div><small>ALERTAS WHATSAPP</small><strong data-whatsapp-telefono>+507 6000-0000</strong></div><i data-whatsapp-estado>Pendiente</i></div>
               <div class="pase-cola-posicion"><strong data-cola-numero>10</strong><span>camiones<br><b data-cola-etiqueta>por delante</b></span></div>
               <div class="pase-cola-progreso"><i data-whatsapp-progreso></i></div>
               <div class="pase-whatsapp-mensaje"><small>ÚLTIMO AVISO</small><strong data-whatsapp-titulo>10 camiones por delante</strong><p data-whatsapp-mensaje>Permanece en tu ubicación. Todavía no te acerques a la terminal.</p></div>
@@ -451,7 +451,7 @@ MODULOS.push({
                 <button id="pase-secuencia" class="pase-accion secundario" type="button">Probar secuencia 10 → 0</button>
               </div>
               <a id="pase-whatsapp" class="pase-whatsapp-link" target="_blank" rel="noopener">Abrir este aviso en WhatsApp ↗</a>
-              <p class="pase-whatsapp-nota">La demostración prepara cada mensaje y lo abre en WhatsApp. El envío automático en producción requiere conectar GateFlow con el servicio empresarial autorizado.</p>
+              <p class="pase-whatsapp-nota" data-whatsapp-nota>Esta vista permite explorar la secuencia. En un expediente oficial, GateFlow registra cada aviso y su estado de entrega.</p>
             </article>
           </div>
 
@@ -470,5 +470,18 @@ MODULOS.push({
 
     renderPaseQR(contenedor);
     renderPasePersistente(contenedor);
+    fetch("/api/public/whatsapp-status", { headers: { accept: "application/json" } })
+      .then((respuesta) => respuesta.ok ? respuesta.json() : Promise.reject(new Error("STATUS_UNAVAILABLE")))
+      .then((datos) => {
+        const etiqueta = contenedor.querySelector("[data-whatsapp-estado]");
+        const nota = contenedor.querySelector("[data-whatsapp-nota]");
+        if (!etiqueta || !nota) return;
+        etiqueta.textContent = datos.enabled ? "Conectado" : "Pendiente";
+        etiqueta.classList.toggle("conectado", Boolean(datos.enabled));
+        nota.textContent = datos.enabled
+          ? "Meta Cloud API está disponible. Los avisos automáticos se envían solo desde expedientes oficiales con consentimiento."
+          : "Esta vista permite explorar la secuencia. El envío automático se habilita al completar la configuración empresarial.";
+      })
+      .catch(() => {});
   },
 });

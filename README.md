@@ -100,9 +100,30 @@ ventana verde vence a los 30 minutos. Cada cambio queda guardado en `operation_e
 directamente de una solicitud a una autorización.
 
 La sección conserva una demostración local para explicar el flujo durante la defensa. La consulta oficial utiliza
-el expediente D1 y `qrcode-generator`, incluido en `js/lib/qrcode.js` bajo licencia MIT. El envío automático por
-WhatsApp Business **todavía no está activo**: GateFlow prepara el mensaje y la estructura de consentimiento, pero
-la automatización requiere conectar la cuenta empresarial autorizada.
+el expediente D1 y `qrcode-generator`, incluido en `js/lib/qrcode.js` bajo licencia MIT. El backend incluye el
+conector de WhatsApp Cloud API: deduplica los avisos de las posiciones 10 a 1, envía la autorización verde y
+registra los estados enviado, entregado, leído o fallido. Nunca envía sin el consentimiento guardado del transportista.
+
+### Activación de WhatsApp Business
+GateFlow necesita estas variables del entorno de producción; los secretos nunca se guardan en GitHub ni se muestran
+en el navegador:
+
+| Variable | Uso |
+|---|---|
+| `WHATSAPP_ACCESS_TOKEN` | Token permanente del usuario de sistema de Meta |
+| `WHATSAPP_PHONE_NUMBER_ID` | Identificador del número emisor; no es el número visible |
+| `WHATSAPP_BUSINESS_ACCOUNT_ID` | Identificador de la cuenta de WhatsApp Business |
+| `WHATSAPP_APP_SECRET` | Verificación criptográfica de los webhooks |
+| `WHATSAPP_VERIFY_TOKEN` | Token privado elegido para registrar el webhook |
+| `WHATSAPP_TEMPLATE_NAME` | Plantilla aprobada; valor recomendado `gateflow_operational_update` |
+| `WHATSAPP_TEMPLATE_LANGUAGE` | Idioma aprobado; por defecto `es` |
+| `WHATSAPP_GRAPH_VERSION` | Versión de Graph API; por defecto `v27.0` |
+
+El webhook que debe registrarse en Meta es
+`https://smart-gate-balboa-tejada.whimsicalhen4.chatgpt.site/api/whatsapp/webhook`.
+La plantilla Utility recomendada utiliza cinco variables, en este orden: identificador de operación, nombre del
+transportista, evento o posición, instrucción y enlace firmado del pase. La activación final exige que Meta apruebe
+la plantilla y una prueba controlada con un destinatario autorizado.
 
 ### Seguridad por tipo de usuario
 - **Customer User:** registro libre con cualquier correo válido, clave derivada con PBKDF2, bloqueo temporal por

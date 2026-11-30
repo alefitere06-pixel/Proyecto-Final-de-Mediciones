@@ -492,6 +492,13 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
     ["called", "Prepararse para salir"], ["authorized", "Ingreso autorizado"],
     ["completed", "Operación completada"], ["cancelled", "Operación cancelada"],
   ];
+  const estadosWhatsapp = {
+    pending: ["Pendiente", "Meta está procesando el aviso."],
+    sent: ["Enviado", "Meta aceptó el mensaje."],
+    delivered: ["Entregado", "El aviso llegó al dispositivo."],
+    read: ["Leído", "El transportista abrió el aviso."],
+    failed: ["Falló", "Revisa el detalle en Integraciones."],
+  };
   panel.innerHTML = `<section class="terminal-usuarios-cargando" aria-live="polite">Consultando expedientes y cargas vinculadas…</section>`;
   try {
     const [datos, datosOperaciones] = await Promise.all([
@@ -520,6 +527,7 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
                 <p><span>Operación</span><strong>${GateFlowAcceso.escapar(item.operation_type)}</strong><small>${GateFlowAcceso.escapar(item.requested_date)} · ${GateFlowAcceso.escapar(item.time_slot)}</small></p>
                 <p><span>Fila virtual</span><strong>${GateFlowAcceso.escapar(item.queue_position)} por delante</strong><small>${GateFlowAcceso.escapar(item.instruction)}</small></p>
                 <p><span>Acceso</span><strong>${GateFlowAcceso.escapar(item.gate_lane || "Sin carril")}</strong><small>Placa ${GateFlowAcceso.escapar(item.vehicle_plate || "pendiente")}</small></p>
+                <p class="terminal-whatsapp-estado estado-${GateFlowAcceso.escapar(item.whatsapp_status || "none")}"><span>WhatsApp</span><strong>${GateFlowAcceso.escapar((estadosWhatsapp[item.whatsapp_status] || ["Sin aviso"])[0])}</strong><small>${GateFlowAcceso.escapar(item.whatsapp_error_message || (estadosWhatsapp[item.whatsapp_status] || ["", item.whatsapp_opt_in_at ? "Canal autorizado; espera un cambio de turno." : "Consentimiento pendiente."])[1])}</small></p>
               </div>
               <form class="terminal-expediente-form" data-actualizar-operacion>
                 <input type="hidden" name="id" value="${GateFlowAcceso.escapar(item.id)}">

@@ -49,6 +49,14 @@ async function sha256(value) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function hmacSha256(value, secret) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 const customerEmail = "cliente@gateflow.test";
 let result = await api("/api/customer/register", { body: {
   name: "Cliente Prueba", email: customerEmail, password: "Clave1234", confirmPassword: "Clave1234",
@@ -88,6 +96,41 @@ assert.equal(result.data.integrations.find((item) => item.id === "email").status
 assert.equal(result.data.integrations.find((item) => item.id === "maps").status, "pending");
 assert.equal(result.data.integrations.find((item) => item.id === "whatsapp").status, "pending");
 assert.ok(result.data.scope);
+
+Object.assign(env, {
+  WHATSAPP_ACCESS_TOKEN: "meta-test-token",
+  WHATSAPP_PHONE_NUMBER_ID: "123456789",
+  WHATSAPP_BUSINESS_ACCOUNT_ID: "987654321",
+  WHATSAPP_APP_SECRET: "meta-test-app-secret",
+  WHATSAPP_VERIFY_TOKEN: "gateflow-test-verify-token",
+  WHATSAPP_TEMPLATE_NAME: "gateflow_operational_update",
+  WHATSAPP_TEMPLATE_LANGUAGE: "es",
+  WHATSAPP_GRAPH_VERSION: "v27.0",
+});
+const nativeFetch = globalThis.fetch;
+const metaCalls = [];
+globalThis.fetch = async (input, init = {}) => {
+  const target = String(input);
+  if (target.startsWith("https://graph.facebook.com/")) {
+    metaCalls.push({ target, body: JSON.parse(String(init.body || "{}")) });
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.gateflow-${metaCalls.length}` }] }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  }
+  return nativeFetch(input, init);
+};
+
+result = await api("/api/public/whatsapp-status");
+assert.equal(result.status, 200);
+assert.equal(result.data.enabled, true);
+result = await api("/api/terminal/integrations", { token: terminalToken });
+assert.equal(result.data.integrations.find((item) => item.id === "whatsapp").status, "connected");
+
+let webhookResponse = await worker.fetch(new Request(
+  `https://gateflow.test/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=${env.WHATSAPP_VERIFY_TOKEN}&hub.challenge=GATEFLOW_OK`,
+), env);
+assert.equal(webhookResponse.status, 200);
+assert.equal(await webhookResponse.text(), "GATEFLOW_OK");
 
 result = await api("/api/terminal/cargo-links", { token: terminalToken, body: {
   id: cargoId, status: "ready", currentLocation: "Terminal Balboa · disponible", eta: "15 dic · 10:00", note: "Carga validada para la prueba integral.",
@@ -136,7 +179,35 @@ for (const [status, position] of [["approved", 0], ["queued", 10], ["called", 3]
     driverPhone: "+50760000000", vehiclePlate: "AB1234", queuePosition: position, gateLane: "03", note: `Prueba de transición ${status}`,
   } });
   assert.equal(result.status, 200, `${status}: ${JSON.stringify(result.data)}`);
+  if (status === "queued") {
+    const repetido = await api("/api/terminal/operations", { token: terminalToken, body: {
+      id: operation.id, status, carrierName: "Transportes Prueba", driverName: "Transportista Prueba",
+      driverPhone: "+50760000000", vehiclePlate: "AB1234", queuePosition: position, gateLane: "03", note: "Aviso repetido",
+    } });
+    assert.equal(repetido.status, 200);
+    assert.equal(repetido.data.whatsapp, "duplicate");
+  }
 }
+
+assert.equal(metaCalls.length, 3, "Debe enviar posiciones 10, 3 y autorización sin duplicar");
+assert.equal(metaCalls[0].body.type, "template");
+assert.equal(metaCalls[0].body.template.name, "gateflow_operational_update");
+assert.equal(metaCalls[0].body.template.components[0].parameters.length, 5);
+assert.equal(metaCalls[2].body.to, "50760000000");
+
+const deliveryPayload = JSON.stringify({ entry: [{ changes: [{ value: {
+  statuses: [{ id: "wamid.gateflow-3", status: "delivered" }],
+} }] }] });
+const deliverySignature = await hmacSha256(deliveryPayload, env.WHATSAPP_APP_SECRET);
+webhookResponse = await worker.fetch(new Request("https://gateflow.test/api/whatsapp/webhook", {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${deliverySignature}` },
+  body: deliveryPayload,
+}), env);
+assert.equal(webhookResponse.status, 200, await webhookResponse.text());
+const delivered = DB.prepare("SELECT status FROM whatsapp_notifications WHERE meta_message_id = ?")
+  .bind("wamid.gateflow-3").first();
+assert.equal(delivered.status, "delivered");
 
 result = await api(`/api/public/pass?id=${encodeURIComponent(operation.qr_public_id)}&token=${encodeURIComponent(operation.qr_token)}`);
 assert.equal(result.status, 200, JSON.stringify(result.data));
@@ -157,4 +228,6 @@ assert.equal(result.status, 200, JSON.stringify(result.data));
 result = await api(`/api/public/pass?id=${encodeURIComponent(operation.qr_public_id)}&token=${encodeURIComponent(operation.qr_token)}`);
 assert.equal(result.data.pass.qr_status, "closed");
 
-console.log("OK: registro → carga → validación → expediente → fila → QR verde → cierre");
+globalThis.fetch = nativeFetch;
+
+console.log("OK: registro → carga → consentimiento → WhatsApp → webhook → QR verde → cierre");

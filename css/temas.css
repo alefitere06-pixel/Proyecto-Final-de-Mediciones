@@ -1306,6 +1306,7 @@ body[data-modulo="pase"] .intro-modulo { display: none; }
 .pase-whatsapp-cabecera small { color: #83efa9; font-size: .63rem; font-weight: 900; letter-spacing: .1em; }
 .pase-whatsapp-cabecera strong { color: #fff; }
 .pase-whatsapp-cabecera > i { padding: 5px 8px; border-radius: 999px; background: rgba(243,179,64,.14); color: #ffd589; font-size: .66rem; font-style: normal; }
+.pase-whatsapp-cabecera > i.conectado { background: rgba(37,211,102,.15); color: #83efa9; }
 .pase-cola-posicion { display: flex; gap: 16px; align-items: center; margin: 28px 0 13px; }
 .pase-cola-posicion > strong { color: #fff; font-size: clamp(4.3rem,9vw,7rem); line-height: .78; letter-spacing: -.08em; }
 .pase-cola-posicion > span { color: rgba(255,255,255,.52); font-size: .8rem; line-height: 1.25; text-transform: uppercase; }
@@ -2803,6 +2804,12 @@ body[data-terminal-vista="ttt"] .terminal-hero { --terminal-fondo: url("../img/g
 .terminal-carga-identidad strong, .terminal-carga-identidad small { display: block; overflow-wrap: anywhere; }
 .terminal-carga-identidad strong { color: #fff; font-size: .8rem; }
 .terminal-carga-identidad small { margin-top: 4px; color: rgba(255,255,255,.42); font-size: .68rem; }
+.terminal-whatsapp-estado { border-left: 3px solid #71808d !important; }
+.terminal-whatsapp-estado.estado-pending { border-left-color: #f3b340 !important; }
+.terminal-whatsapp-estado.estado-sent { border-left-color: #52a7e0 !important; }
+.terminal-whatsapp-estado.estado-delivered,
+.terminal-whatsapp-estado.estado-read { border-left-color: #45c2ae !important; }
+.terminal-whatsapp-estado.estado-failed { border-left-color: #e13b56 !important; }
 .terminal-carga-form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; padding-top: 15px; border-top: 1px solid rgba(255,255,255,.09); }
 .terminal-carga-form label { display: grid; gap: 6px; color: rgba(255,255,255,.57); font-size: .72rem; font-weight: 750; }
 .terminal-carga-form input, .terminal-carga-form select, .terminal-carga-form textarea { width: 100%; box-sizing: border-box; padding: 11px 12px; border: 1px solid rgba(255,255,255,.14); border-radius: 9px; outline: 0; background: rgba(255,255,255,.07); color: #fff; font: inherit; resize: vertical; }
