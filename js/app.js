@@ -16,8 +16,8 @@ const ESTADO = {
 const MODULOS_PRINCIPALES = Object.freeze(["inicio", "mapa", "pase", "terminal", "cliente"]);
 const NOMBRES_NAVEGACION = Object.freeze({
   inicio: "Inicio",
-  mapa: "Tráfico Balboa",
-  pase: "Transportistas y QR",
+  mapa: "Tráfico",
+  pase: "Pase QR",
   terminal: "Terminal User",
   cliente: "Customer User",
 });

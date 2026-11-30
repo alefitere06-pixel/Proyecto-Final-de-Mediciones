@@ -120,12 +120,27 @@ function renderLogistica(contenedor, estado) {
       </div>
     </section>
 
-    <section class="mensaje-clave ${enCalle > 0 ? "con-alerta" : "sin-alerta"}" aria-label="Diagnóstico sencillo">
-      <span>${enCalle > 0 ? "ATENCIÓN" : "BUEN ESTADO"}</span>
-      <p>En el día ${estado.dia}, la fila máxima es de <strong>${fmt(k.lqMax)} camiones</strong>. ${enCalle > 0
-        ? `<strong>${enCalle} quedarían en la calle</strong> cerca de la zona portuaria.`
-        : `La fila cabe en el acceso y <strong>no invade la calle</strong>.`}</p>
-      <a href="#terminal/resumen">Revisar el control operativo →</a>
+    <section class="propuesta-gateflow" aria-labelledby="propuesta-titulo">
+      <header class="propuesta-cabecera">
+        <div>
+          <span class="seccion-etiqueta">CÓMO FUNCIONA</span>
+          <h3 id="propuesta-titulo">Menos fila. Un solo proceso. Decisiones con tiempo.</h3>
+        </div>
+        <p>GateFlow organiza la llegada antes de que el camión salga hacia el puerto. Así la terminal gestiona capacidad, no congestión.</p>
+      </header>
+      <div class="propuesta-cuerpo">
+        <ol class="propuesta-pasos">
+          <li><span>01</span><div><strong>Registrar una sola vez</strong><p>Cliente, carga, transportista y documentos quedan vinculados en un expediente digital.</p></div></li>
+          <li><span>02</span><div><strong>Esperar en fila virtual</strong><p>El conductor recibe su posición y se acerca únicamente cuando la operación tiene capacidad.</p></div></li>
+          <li><span>03</span><div><strong>Ingresar con autorización</strong><p>El QR cambia a verde y la garita valida un pase completo, vigente y trazable.</p></div></li>
+        </ol>
+        <aside class="propuesta-valor">
+          <span>VALOR OPERATIVO</span>
+          <h4>Una plataforma para coordinar a todos.</h4>
+          <ul><li>Menos trámites repetidos</li><li>Menos camiones esperando en la vía</li><li>Más visibilidad para cliente y terminal</li></ul>
+          <a class="boton" href="#pase">Ver el recorrido del Pase QR →</a>
+        </aside>
+      </div>
     </section>
 
     <section class="ecosistema-gateflow" id="capacidades-gateflow" aria-labelledby="ecosistema-titulo">
@@ -134,7 +149,7 @@ function renderLogistica(contenedor, estado) {
           <span class="seccion-etiqueta">PLATAFORMA GATEFLOW</span>
           <h3 id="ecosistema-titulo">Una operación conectada de la vía al contenedor</h3>
         </div>
-        <p>Cuatro áreas coordinadas para que cada actor consulte, valide y actúe desde un mismo entorno.</p>
+        <p>Cada persona ve solamente lo que necesita, con accesos separados y un recorrido común.</p>
       </header>
 
       <div class="ecosistema-grid">
@@ -170,7 +185,7 @@ function renderLogistica(contenedor, estado) {
       </div>
     </section>
 
-    <details class="mas" id="ini-detalle">
+    <details class="mas" id="ini-detalle" hidden aria-hidden="true">
     <summary>Ver el tablero completo del día (gráficos, los 30 días y hora por hora)</summary>
     <div class="lg-rejilla">
       <div class="lg-izq">
