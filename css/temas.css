@@ -248,6 +248,7 @@ body[data-modulo="inicio"] #contenido-modulo { background: transparent; border: 
   box-shadow: 0 18px 38px rgba(0,0,0,.3);
 }
 .mapa-google-lienzo { width: 100%; height: 510px; }
+.mapa-google-lienzo[hidden], .mapa-google-controles[hidden], .mapa-google-aviso[hidden], .pase-persistente[hidden] { display: none !important; }
 .mapa-google-aviso {
   position: relative;
   min-height: 510px;

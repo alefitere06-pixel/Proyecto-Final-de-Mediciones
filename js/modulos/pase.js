@@ -325,7 +325,7 @@ function renderPaseQR(contenedor) {
     sessionStorage.removeItem("gateflow_solicitud_activa_v1");
     estadoPaso(2, true);
     estadoPaso(3, true);
-    contenedor.querySelector("#pase-aviso").textContent = "Registro completado. El QR está en rojo y WhatsApp avisará cada avance de la fila virtual.";
+    contenedor.querySelector("#pase-aviso").textContent = "Registro completado. El QR está en rojo y GateFlow prepara cada aviso de la fila virtual.";
     activarPaso(3);
     actualizarNotificacion();
   });
@@ -357,7 +357,7 @@ function renderPaseQR(contenedor) {
 MODULOS.push({
   id: "pase",
   titulo: "Registro y Pase QR",
-  intro: "Registro del transportista, cita, QR y alertas de avance por WhatsApp.",
+  intro: "Registro del transportista, cita, QR y seguimiento de la fila virtual.",
   dueno: "tejadaoperaciones-star",
   rama: "codex/tejada-simulador-cola",
 
@@ -366,14 +366,14 @@ MODULOS.push({
       <section class="pase-portada">
         <div class="pase-portada-texto">
           <span class="seccion-etiqueta">PORTAL DEL CAMIONERO</span>
-          <h2>Regístrate y recibe tu turno por WhatsApp.</h2>
-          <p>Completa una sola vez tus datos y la operación. GateFlow te mantiene en la fila virtual y te avisa cuando faltan 10, 9, 8… camiones, hasta autorizar tu traslado al gate.</p>
+          <h2>Regístrate y consulta tu turno en GateFlow.</h2>
+          <p>Completa una sola vez tus datos y la operación. GateFlow muestra cuándo faltan 10, 9, 8… camiones y autoriza tu traslado al gate. El envío automático por WhatsApp Business se activará cuando la cuenta empresarial quede conectada.</p>
           <div class="pase-portada-acciones"><button type="button" class="boton" data-pase-paso="1">Comenzar registro</button><a href="#pase-flujo">Ver los pasos ↓</a></div>
         </div>
         <div class="pase-beneficio"><strong>Fila virtual</strong><span>avisos desde</span><b>10 → 0</b></div>
       </section>
 
-      <div class="pase-nota"><strong>Portal del transportista.</strong> Esta sección contiene únicamente registro, cita, QR y notificaciones. La logística, estadísticas y decisiones operativas están protegidas en Terminal User.</div>
+      <div class="pase-nota"><strong>Portal del transportista.</strong> Esta sección contiene únicamente registro, cita, QR y seguimiento. La logística, estadísticas y decisiones operativas están protegidas en Terminal User.</div>
 
       <section class="pase-aporte" aria-label="Recorrido del camionero">
         <div><span>01</span><strong>Registro único</strong><small>Conductor, vehículo y WhatsApp</small></div>
@@ -400,7 +400,7 @@ MODULOS.push({
             <label>Placa del camión<input required name="placa" placeholder="AB1234" maxlength="12"></label>
             <label>Número de WhatsApp<input required name="telefono" type="tel" placeholder="+507 6000-0000"></label>
             <label>Correo<input required name="correo" type="email" placeholder="conductor@empresa.com"></label>
-            <label class="pase-consentimiento"><input required type="checkbox" name="notificaciones"><span><strong>Acepto recibir alertas operativas por WhatsApp</strong><small>GateFlow enviará cambios de posición, preparación y autorización de ingreso.</small></span></label>
+            <label class="pase-consentimiento"><input required type="checkbox" name="notificaciones"><span><strong>Acepto el canal de alertas operativas</strong><small>Cuando WhatsApp Business quede conectado, GateFlow podrá enviar cambios de posición, preparación y autorización.</small></span></label>
             <p id="pase-afiliado-resumen" class="pase-resumen-linea"></p>
             <button class="pase-accion" type="submit">Registrar y continuar →</button>
           </form>
@@ -425,7 +425,7 @@ MODULOS.push({
         </div>
 
         <div class="pase-panel" data-pase-panel="3" hidden>
-          <div class="pase-panel-cabecera"><span class="seccion-etiqueta">PASO 3</span><h3>Tu turno avanza por WhatsApp</h3><p>El transportista no controla el semáforo. GateFlow actualiza el QR cuando la terminal libera capacidad.</p></div>
+          <div class="pase-panel-cabecera"><span class="seccion-etiqueta">PASO 3</span><h3>Tu turno avanza en GateFlow</h3><p>El transportista no controla el semáforo. GateFlow actualiza el QR cuando la terminal libera capacidad y prepara el aviso para WhatsApp.</p></div>
           <div class="pase-qr-zona pase-qr-notificaciones">
             <article class="pase-credencial">
               <span class="pase-demo">PASE DIGITAL · DEMOSTRACIÓN</span>
