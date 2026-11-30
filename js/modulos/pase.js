@@ -90,6 +90,17 @@ async function renderPasePersistente(contenedor) {
             <div><dt>Carril</dt><dd>${GateFlowAcceso.escapar(pase.gate_lane || "Pendiente")}</dd></div>
             <div><dt>Vigencia</dt><dd>${GateFlowAcceso.escapar(pase.expires_at ? new Date(pase.expires_at).toLocaleString("es-PA") : "Aún no autorizado")}</dd></div>
           </dl>
+          ${!pase.driver_name || !pase.vehicle_plate ? `
+            <form class="pase-persistente-registro" data-pase-registro>
+              <div><span class="seccion-etiqueta">REGISTRO DEL TRANSPORTISTA</span><strong>Asocia conductor y vehículo al expediente</strong></div>
+              <label>Empresa o transportista<input name="empresa" required maxlength="90" placeholder="Transportes del Istmo"></label>
+              <label>Nombre del conductor<input name="conductor" required maxlength="90" placeholder="Nombre completo"></label>
+              <label>WhatsApp<input name="telefono" required maxlength="24" placeholder="+507 6000-0000"></label>
+              <label>Placa<input name="placa" required maxlength="14" placeholder="AB1234"></label>
+              <label class="pase-persistente-consentimiento"><input name="consentimiento" type="checkbox" required> Acepto recibir avisos operativos vinculados a este pase.</label>
+              <button class="pase-accion" type="submit">Guardar registro</button>
+              <p data-pase-registro-mensaje aria-live="polite"></p>
+            </form>` : ""}
           <button class="pase-accion secundario" type="button" data-pase-actualizar>Actualizar estado</button>
         </div>
       </div>`;
@@ -99,6 +110,29 @@ async function renderPasePersistente(contenedor) {
       qr.make();
       panel.querySelector("[data-pase-publico-qr]").innerHTML = qr.createSvgTag({ cellSize: 5, margin: 3, scalable: true, alt: `Pase verificado ${pase.id}` });
     }
+    const registro = panel.querySelector("[data-pase-registro]");
+    if (registro) registro.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      const valores = new FormData(evento.currentTarget);
+      const boton = evento.currentTarget.querySelector("button[type='submit']");
+      const mensaje = evento.currentTarget.querySelector("[data-pase-registro-mensaje]");
+      boton.disabled = true;
+      mensaje.textContent = "Guardando registro…";
+      try {
+        const respuestaRegistro = await fetch("/api/public/pass/register", {
+          method: "POST", headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ id, token, carrierName: valores.get("empresa"), driverName: valores.get("conductor"),
+            driverPhone: valores.get("telefono"), vehiclePlate: valores.get("placa"), consent: valores.get("consentimiento") === "on" }),
+        });
+        const resultado = await respuestaRegistro.json();
+        if (!respuestaRegistro.ok) throw new Error(resultado.message || "No fue posible guardar el registro.");
+        mensaje.textContent = resultado.message;
+        await renderPasePersistente(contenedor);
+      } catch (error) {
+        mensaje.textContent = error.message;
+        boton.disabled = false;
+      }
+    });
     panel.querySelector("[data-pase-actualizar]").addEventListener("click", () => renderPasePersistente(contenedor));
   } catch (error) {
     panel.className = "pase-persistente estado-closed";

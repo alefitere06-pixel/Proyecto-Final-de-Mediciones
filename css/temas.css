@@ -1356,6 +1356,15 @@ body[data-modulo="pase"] .intro-modulo { display: none; }
 .pase-persistente dl div { padding: 11px; border-radius: 10px; background: rgba(255,255,255,.045); }
 .pase-persistente dt { color: rgba(255,255,255,.42); font-size: .67rem; }
 .pase-persistente dd { margin: 4px 0 0; color: #fff; font-size: .82rem; font-weight: 700; }
+.pase-persistente-registro { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; padding: 16px; border: 1px solid rgba(255,255,255,.10); border-radius: 13px; background: rgba(255,255,255,.035); }
+.pase-persistente-registro > div, .pase-persistente-consentimiento, .pase-persistente-registro .pase-accion, .pase-persistente-registro p { grid-column: 1 / -1; }
+.pase-persistente-registro > div strong { display: block; margin-top: 4px; color: #fff; }
+.pase-persistente-registro label { display: grid; gap: 6px; color: rgba(255,255,255,.58); font-size: .7rem; font-weight: 750; }
+.pase-persistente-registro input { width: 100%; box-sizing: border-box; padding: 11px; border: 1px solid rgba(255,255,255,.14); border-radius: 9px; outline: 0; background: rgba(255,255,255,.07); color: #fff; font: inherit; }
+.pase-persistente-registro input:focus { border-color: #45c2ae; box-shadow: 0 0 0 3px rgba(69,194,174,.14); }
+.pase-persistente-registro .pase-persistente-consentimiento { display: flex; align-items: start; gap: 8px; }
+.pase-persistente-consentimiento input { width: auto; margin-top: 2px; }
+.pase-persistente-registro p { min-height: 1em; margin: 0; color: #8ee8de; font-size: .72rem; }
 .pase-persistente-cargando, .pase-persistente-error { padding: 20px; text-align: center; }
 .pase-persistente-error p { margin-bottom: 0; color: rgba(255,255,255,.63); }
 
@@ -2812,6 +2821,8 @@ body[data-terminal-vista="ttt"] .terminal-hero { --terminal-fondo: url("../img/g
   .pase-persistente > header { flex-direction: column; }
   .pase-persistente-grid, .pase-persistente dl { grid-template-columns: 1fr; }
   .pase-persistente-qr { max-width: 230px; }
+  .pase-persistente-registro { grid-template-columns: 1fr; }
+  .pase-persistente-registro > div, .pase-persistente-consentimiento, .pase-persistente-registro .pase-accion, .pase-persistente-registro p { grid-column: auto; }
 }
 @media (max-width: 520px) {
   .acceso-consulta-publica form, .cliente-carga-datos, .terminal-carga-identidad { grid-template-columns: 1fr; }

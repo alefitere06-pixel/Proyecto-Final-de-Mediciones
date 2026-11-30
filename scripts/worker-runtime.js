@@ -1096,6 +1096,41 @@ async function consultaPublicaPase(url, env) {
   } });
 }
 
+async function registrarTransportistaPase(request, env) {
+  await asegurarEsquema(env);
+  const datos = await leerJson(request);
+  if (!datos) return respuestaJson({ ok: false, message: "Solicitud inválida." }, 400);
+  const idPublico = textoSeguro(datos.id, 40).toUpperCase();
+  const token = textoSeguro(datos.token, 80);
+  const operacion = await env.DB.prepare(`SELECT id, status FROM gateflow_operations
+    WHERE qr_public_id = ? LIMIT 1`).bind(idPublico).first();
+  if (!operacion || !comparacionConstante(token, await tokenPaseOperacion(env, operacion.id))) {
+    return respuestaJson({ ok: false, message: "El enlace de registro no es válido." }, 404);
+  }
+  if (["completed", "cancelled"].includes(operacion.status)) {
+    return respuestaJson({ ok: false, message: "Esta operación ya no admite cambios de transportista." }, 409);
+  }
+  const transportista = textoSeguro(datos.carrierName, 90);
+  const conductor = textoSeguro(datos.driverName, 90);
+  const telefono = textoSeguro(datos.driverPhone, 24).replace(/[^0-9+]/g, "");
+  const placa = referenciaCarga(datos.vehiclePlate, 14);
+  if (!datos.consent || transportista.length < 2 || conductor.length < 3 || telefono.length < 8 || placa.length < 4) {
+    return respuestaJson({ ok: false, message: "Completa empresa, conductor, WhatsApp, placa y consentimiento." }, 400);
+  }
+  const ahora = new Date().toISOString();
+  const eventoId = `GFOE-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE gateflow_operations SET carrier_name = ?, driver_name = ?,
+      driver_phone = ?, vehicle_plate = ?, updated_at = ? WHERE id = ?`)
+      .bind(transportista, conductor, telefono, placa, ahora, operacion.id),
+    env.DB.prepare(`INSERT INTO operation_events
+      (id, operation_id, status, title, detail, actor, event_at)
+      VALUES (?, ?, ?, 'Transportista registrado', ?, 'Transportista', ?)`)
+      .bind(eventoId, operacion.id, operacion.status, `Conductor y vehículo asociados al pase ${idPublico}.`, ahora),
+  ]);
+  return respuestaJson({ ok: true, message: "Registro guardado. La terminal ya puede activar tu fila virtual." });
+}
+
 async function listarSolicitudesCliente(request, env) {
   const sesion = await obtenerSesion(request, env);
   if (!sesion || sesion.status !== "active" || sesion.role !== "cliente") {
@@ -1206,6 +1241,7 @@ export default {
       if (ruta === "/api/auth/logout" && request.method === "POST") return cerrarSesionApi(request, env);
       if (ruta === "/api/public/cargo-status" && request.method === "GET") return consultaPublicaCarga(url, env);
       if (ruta === "/api/public/pass" && request.method === "GET") return consultaPublicaPase(url, env);
+      if (ruta === "/api/public/pass/register" && request.method === "POST") return registrarTransportistaPase(request, env);
       if (ruta === "/api/terminal/authorizations" && request.method === "GET") return listarAutorizacionesTerminal(request, env);
       if (ruta === "/api/terminal/authorizations" && request.method === "POST") return gestionarAutorizacionTerminal(request, env);
       if (ruta === "/api/terminal/cargo-links" && request.method === "GET") return listarCargasTerminal(request, env);

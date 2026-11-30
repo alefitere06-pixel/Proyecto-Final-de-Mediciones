@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { copyFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+class D1Statement {
+  constructor(database, sql, values = []) {
+    this.database = database;
+    this.sql = sql;
+    this.values = values;
+  }
+
+  bind(...values) { return new D1Statement(this.database, this.sql, values); }
+  run() { return this.database.prepare(this.sql).run(...this.values); }
+  first() { return this.database.prepare(this.sql).get(...this.values) || null; }
+  all() { return { results: this.database.prepare(this.sql).all(...this.values) }; }
+}
+
+class D1Mock {
+  constructor() { this.database = new DatabaseSync(":memory:"); }
+  prepare(sql) { return new D1Statement(this.database, sql); }
+  batch(statements) { return statements.map((statement) => statement.run()); }
+}
+
+const source = join(process.cwd(), "dist", "server", "index.js");
+const modulePath = join(tmpdir(), `gateflow-worker-${Date.now()}.mjs`);
+copyFileSync(source, modulePath);
+const worker = (await import(`${pathToFileURL(modulePath).href}?v=${Date.now()}`)).default;
+const DB = new D1Mock();
+const env = { DB, OTP_PEPPER: "gateflow-test-secret", TERMINAL_ADMIN_EMAILS: "admin@gateflow.test" };
+
+async function api(path, { method = "GET", token = "", body } = {}) {
+  const headers = { accept: "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (body) headers["content-type"] = "application/json";
+  const response = await worker.fetch(new Request(`https://gateflow.test${path}`, {
+    method: body ? "POST" : method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  }), env);
+  return { status: response.status, data: await response.json() };
+}
+
+async function sha256(value) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+const customerEmail = "cliente@gateflow.test";
+let result = await api("/api/customer/register", { body: {
+  name: "Cliente Prueba", email: customerEmail, password: "Clave1234", confirmPassword: "Clave1234",
+} });
+assert.equal(result.status, 201, JSON.stringify(result.data));
+
+result = await api("/api/customer/login", { body: { email: customerEmail, password: "Clave1234" } });
+assert.equal(result.status, 200, JSON.stringify(result.data));
+const customerToken = result.data.token;
+assert.ok(customerToken);
+
+result = await api("/api/customer/cargo-links", { token: customerToken, body: {
+  container: "ABCD1234567", bookingReference: "BOOK-001", documentType: "Bill of Lading", documentReference: "BL-TEST-001",
+} });
+assert.equal(result.status, 201, JSON.stringify(result.data));
+const cargoId = result.data.id;
+
+const now = new Date().toISOString();
+const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+const terminalToken = "terminal-test-token";
+const terminalTokenHash = await sha256(`${env.OTP_PEPPER}:session:${terminalToken}`);
+await DB.batch([
+  DB.prepare("INSERT INTO users (id, name, email, role, status, created_at) VALUES (?, ?, ?, 'terminal', 'active', ?)")
+    .bind("GFU-TERMINAL-TEST", "Administrador GateFlow", "admin@gateflow.test", now),
+  DB.prepare("INSERT INTO terminal_authorizations (email, name, status, authorized_by, created_at, updated_at) VALUES (?, ?, 'active', ?, ?, ?)")
+    .bind("admin@gateflow.test", "Administrador GateFlow", "test", now, now),
+  DB.prepare("INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
+    .bind("GFS-TERMINAL-TEST", "GFU-TERMINAL-TEST", terminalTokenHash, future, now),
+]);
+
+result = await api("/api/terminal/cargo-links", { token: terminalToken, body: {
+  id: cargoId, status: "ready", currentLocation: "Terminal Balboa · disponible", eta: "15 dic · 10:00", note: "Carga validada para la prueba integral.",
+} });
+assert.equal(result.status, 200, JSON.stringify(result.data));
+
+result = await api("/api/customer/requests", { token: customerToken, body: {
+  container: "ABCD1234567", reference: "BOOK-001", operation: "Retiro de importación", preferredDate: "2026-12-15", timeSlot: "10:00–12:00",
+} });
+assert.equal(result.status, 201, JSON.stringify(result.data));
+assert.ok(result.data.operationId);
+
+result = await api("/api/customer/operations", { token: customerToken });
+assert.equal(result.status, 200, JSON.stringify(result.data));
+assert.equal(result.data.operations.length, 1);
+const operation = result.data.operations[0];
+assert.equal(operation.status, "requested");
+assert.equal(operation.qr_status, "red");
+assert.ok(operation.qr_token);
+
+result = await api("/api/public/pass/register", { body: {
+  id: operation.qr_public_id, token: operation.qr_token, carrierName: "Transportes Prueba",
+  driverName: "Conductor Prueba", driverPhone: "+50760000000", vehiclePlate: "AB1234", consent: true,
+} });
+assert.equal(result.status, 200, JSON.stringify(result.data));
+
+result = await api("/api/terminal/operations", { token: terminalToken });
+assert.equal(result.status, 200, JSON.stringify(result.data));
+assert.equal(result.data.operations[0].driver_name, "Conductor Prueba");
+assert.equal(result.data.operations[0].vehicle_plate, "AB1234");
+
+result = await api("/api/terminal/operations", { token: terminalToken, body: {
+  id: operation.id, status: "authorized", driverName: "Conductor Prueba", driverPhone: "+50760000000", vehiclePlate: "AB1234", gateLane: "03",
+} });
+assert.equal(result.status, 409, "Debe impedir saltar de solicitud a autorización");
+
+for (const [status, position] of [["approved", 0], ["queued", 10], ["called", 3], ["authorized", 0]]) {
+  result = await api("/api/terminal/operations", { token: terminalToken, body: {
+    id: operation.id, status, carrierName: "Transportes Prueba", driverName: "Conductor Prueba",
+    driverPhone: "+50760000000", vehiclePlate: "AB1234", queuePosition: position, gateLane: "03", note: `Prueba de transición ${status}`,
+  } });
+  assert.equal(result.status, 200, `${status}: ${JSON.stringify(result.data)}`);
+}
+
+result = await api(`/api/public/pass?id=${encodeURIComponent(operation.qr_public_id)}&token=${encodeURIComponent(operation.qr_token)}`);
+assert.equal(result.status, 200, JSON.stringify(result.data));
+assert.equal(result.data.pass.qr_status, "green");
+assert.equal(result.data.pass.gate_lane, "03");
+
+result = await api(`/api/public/pass?id=${encodeURIComponent(operation.qr_public_id)}&token=incorrecto`);
+assert.equal(result.status, 404, "Debe rechazar una firma QR incorrecta");
+
+result = await api("/api/terminal/operations", { token: terminalToken, body: {
+  id: operation.id, status: "completed", carrierName: "Transportes Prueba", driverName: "Conductor Prueba",
+  driverPhone: "+50760000000", vehiclePlate: "AB1234", queuePosition: 0, gateLane: "03", note: "Ingreso y retiro completados.",
+} });
+assert.equal(result.status, 200, JSON.stringify(result.data));
+
+result = await api(`/api/public/pass?id=${encodeURIComponent(operation.qr_public_id)}&token=${encodeURIComponent(operation.qr_token)}`);
+assert.equal(result.data.pass.qr_status, "closed");
+
+console.log("OK: registro → carga → validación → expediente → fila → QR verde → cierre");
