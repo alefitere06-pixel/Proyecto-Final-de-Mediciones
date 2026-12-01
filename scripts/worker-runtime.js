@@ -1253,6 +1253,58 @@ async function listarOperacionesCliente(request, env) {
   return respuestaJson({ ok: true, operations });
 }
 
+async function listarRegistrosTerminal(request, env) {
+  const sesion = await exigirSesionTerminal(request, env);
+  if (!sesion) return respuestaJson({ ok: false, message: "Se requiere acceso autorizado de Terminal User." }, 403);
+  await sincronizarOperacionesLegadas(env);
+
+  const clientesResultado = await env.DB.prepare(`SELECT u.id, u.name, u.email, u.status, u.created_at,
+      COUNT(DISTINCT c.id) AS cargo_count,
+      COUNT(DISTINCT o.id) AS operation_count,
+      MAX(COALESCE(o.updated_at, c.updated_at, u.created_at)) AS last_activity
+    FROM users u
+    LEFT JOIN customer_cargo_links c ON c.user_id = u.id
+    LEFT JOIN gateflow_operations o ON o.customer_user_id = u.id
+    WHERE u.role = 'cliente'
+    GROUP BY u.id, u.name, u.email, u.status, u.created_at
+    ORDER BY last_activity DESC, u.created_at DESC LIMIT 500`).all();
+
+  const transportistasResultado = await env.DB.prepare(`SELECT driver_name, driver_phone, carrier_name,
+      vehicle_plate, COUNT(*) AS operation_count, MAX(updated_at) AS last_activity,
+      MAX(whatsapp_opt_in_at) AS whatsapp_opt_in_at
+    FROM gateflow_operations
+    WHERE TRIM(driver_name) <> '' OR TRIM(driver_phone) <> '' OR TRIM(vehicle_plate) <> ''
+    GROUP BY driver_name, driver_phone, carrier_name, vehicle_plate
+    ORDER BY last_activity DESC LIMIT 500`).all();
+
+  const clientes = (clientesResultado.results || []).map((item) => ({
+    id: item.id,
+    name: item.name,
+    email: item.email,
+    status: item.status,
+    created_at: item.created_at,
+    cargo_count: Number(item.cargo_count || 0),
+    operation_count: Number(item.operation_count || 0),
+    last_activity: item.last_activity || item.created_at,
+  }));
+  const transportistas = (transportistasResultado.results || []).map((item) => ({
+    driver_name: item.driver_name,
+    driver_phone: item.driver_phone,
+    carrier_name: item.carrier_name,
+    vehicle_plate: item.vehicle_plate,
+    operation_count: Number(item.operation_count || 0),
+    whatsapp_opt_in_at: item.whatsapp_opt_in_at || "",
+    last_activity: item.last_activity,
+  }));
+
+  return respuestaJson({
+    ok: true,
+    customers: clientes,
+    carriers: transportistas,
+    totals: { customers: clientes.length, carriers: transportistas.length },
+  });
+}
+
 async function listarOperacionesTerminal(request, env) {
   const sesion = await exigirSesionTerminal(request, env);
   if (!sesion) return respuestaJson({ ok: false, message: "Se requiere acceso autorizado de Terminal User." }, 403);
@@ -1549,6 +1601,7 @@ export default {
       if (ruta === "/api/terminal/cargo-links" && request.method === "POST") return actualizarCargaTerminal(request, env);
       if (ruta === "/api/terminal/operations" && request.method === "GET") return listarOperacionesTerminal(request, env);
       if (ruta === "/api/terminal/operations" && request.method === "POST") return actualizarOperacionTerminal(request, env);
+      if (ruta === "/api/terminal/registries" && request.method === "GET") return listarRegistrosTerminal(request, env);
       if (ruta === "/api/terminal/integrations" && request.method === "GET") return estadoIntegracionesTerminal(request, env);
       if (ruta === "/api/customer/cargo-links" && request.method === "GET") return listarCargasCliente(request, env);
       if (ruta === "/api/customer/cargo-links" && request.method === "POST") return vincularCargaCliente(request, env);

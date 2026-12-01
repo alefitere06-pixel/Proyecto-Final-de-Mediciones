@@ -212,7 +212,7 @@ function renderLogistica(contenedor, estado) {
         <div class="ini-tarjeta" style="display:flex;align-items:center;gap:10px">
           <div class="pill morado" style="font-size:1.1rem;padding:8px 10px">⛩</div>
           <div style="flex:1"><strong style="font-size:.88rem">La puerta (garita)${ayuda("garita")}</strong><div class="ini-sub">5 de 6 ventanillas abiertas · revisa cada camión en ${fmt(D.servicio, 1)} min</div></div>
-          <a class="boton secundario" href="#simulador" title="Abrir el simulador">⚙</a>
+          <a class="boton secundario" href="#terminal/operacion" title="Abrir capacidad y cola en Terminal User">⚙</a>
         </div>
       </div>
 

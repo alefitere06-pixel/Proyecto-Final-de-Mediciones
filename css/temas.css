@@ -1900,6 +1900,43 @@ body[data-modulo="cliente"] { --arte-modulo: url("../img/fondo-camion-contenedor
 .terminal-modulo-embebido > .suave,
 .terminal-modulo-embebido > p.suave { color: rgba(255,255,255,.52); }
 .terminal-modulo-embebido .mas > summary { color: #8ee8de; }
+.terminal-modulo-embebido .respuesta,
+.terminal-modulo-embebido .respuesta strong,
+.terminal-modulo-embebido .respuesta p,
+.terminal-modulo-embebido .respuesta span { color: var(--texto); }
+
+.terminal-registros-vista { display: grid; gap: 16px; color: #fff; }
+.terminal-registros-cabecera { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 22px; align-items: end; padding: clamp(24px,4vw,42px); border: 1px solid rgba(255,255,255,.13); border-radius: 21px; background: linear-gradient(112deg,rgba(3,25,54,.97),rgba(9,51,84,.90)),url("../img/fondo-terminal-buque.webp") center/cover no-repeat; box-shadow: 0 22px 48px rgba(0,0,0,.24); }
+.terminal-registros-cabecera h3 { margin: 8px 0 10px; color: #fff; font-size: clamp(2rem,4vw,3.6rem); line-height: 1; letter-spacing: -.045em; }
+.terminal-registros-cabecera p { max-width: 760px; margin: 0; color: rgba(255,255,255,.68); line-height: 1.6; }
+.terminal-registros-cabecera aside { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.terminal-registros-cabecera aside article { min-width: 130px; padding: 17px; border: 1px solid rgba(255,255,255,.13); border-radius: 14px; background: rgba(3,23,44,.78); }
+.terminal-registros-cabecera aside strong { display: block; color: #fff; font-size: 1.65rem; }
+.terminal-registros-cabecera aside span { color: rgba(255,255,255,.52); font-size: .72rem; }
+.terminal-registros-busqueda { display: grid; gap: 8px; padding: 16px 18px; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; background: rgba(5,34,61,.93); color: rgba(255,255,255,.62); font-size: .76rem; }
+.terminal-registros-busqueda input { width: 100%; padding: 12px 14px; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: #f5f7fa; color: #0a2448; font: inherit; }
+.terminal-registros-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.terminal-registros-tabs button { border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 10px 15px; background: rgba(5,34,61,.93); color: rgba(255,255,255,.68); cursor: pointer; font: inherit; font-size: .8rem; font-weight: 800; }
+.terminal-registros-tabs button.activo { border-color: #65d3c9; background: #65d3c9; color: #052832; }
+.terminal-registros-tabs span { margin-left: 6px; opacity: .7; }
+.terminal-registros-lista { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 11px; }
+.terminal-registros-lista[hidden] { display: none; }
+.terminal-registro { padding: 18px; border: 1px solid rgba(255,255,255,.11); border-radius: 15px; background: linear-gradient(145deg,rgba(7,44,77,.96),rgba(3,26,52,.97)); box-shadow: 0 15px 32px rgba(0,0,0,.15); }
+.terminal-registro[hidden] { display: none; }
+.terminal-registro header { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
+.terminal-registro header span { color: #8db8dc; font-size: .66rem; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+.terminal-registro h4 { margin: 5px 0 0; color: #fff; font-size: 1.05rem; }
+.terminal-registro header b { padding: 5px 8px; border-radius: 999px; background: rgba(243,179,64,.13); color: #ffd589; font-size: .64rem; white-space: nowrap; }
+.terminal-registro header b.estado-active { background: rgba(101,211,201,.13); color: #8ee8de; }
+.terminal-registro header b.estado-blocked { background: rgba(244,107,107,.13); color: #ff9b9b; }
+.terminal-registro dl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 17px 0 13px; }
+.terminal-registro dl div { min-width: 0; padding: 10px; border-radius: 10px; background: rgba(255,255,255,.045); }
+.terminal-registro dt { color: rgba(255,255,255,.43); font-size: .66rem; text-transform: uppercase; }
+.terminal-registro dd { overflow-wrap: anywhere; margin: 4px 0 0; color: rgba(255,255,255,.82); font-size: .79rem; }
+.terminal-registro > small { color: rgba(255,255,255,.42); }
+.terminal-registros-vacio,.terminal-registros-sin-resultados { grid-column: 1/-1; margin: 0; padding: 30px; border: 1px dashed rgba(255,255,255,.17); border-radius: 14px; background: rgba(5,34,61,.78); color: rgba(255,255,255,.58); text-align: center; }
+.terminal-registros-vacio h4 { margin: 0 0 6px; color: #fff; }
+.terminal-registros-vacio p { margin: 0; }
 
 .terminal-aliado-vista {
   display: grid;
@@ -2010,6 +2047,8 @@ body[data-modulo="cliente"] { --arte-modulo: url("../img/fondo-camion-contenedor
   .terminal-aliado-alcance { grid-template-columns: 1fr; }
   .patio-flujo-hero { grid-template-columns: 1fr; }
   .patio-fuentes,.patio-plan-resultado { grid-template-columns: 1fr; }
+  .terminal-registros-cabecera { grid-template-columns: 1fr; }
+  .terminal-registros-lista { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 480px) {

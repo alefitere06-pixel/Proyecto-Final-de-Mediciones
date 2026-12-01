@@ -168,6 +168,13 @@ assert.equal(result.data.operations[0].carrier_name, "Transportes Prueba");
 assert.equal(result.data.operations[0].driver_phone, "+50760000000");
 assert.equal(result.data.operations[0].vehicle_plate, "AB1234");
 
+result = await api("/api/terminal/registries", { token: terminalToken });
+assert.equal(result.status, 200, JSON.stringify(result.data));
+assert.ok(result.data.customers.some((item) => item.email === customerEmail));
+assert.ok(result.data.carriers.some((item) => item.driver_name === "Transportista Prueba" && item.vehicle_plate === "AB1234"));
+assert.ok(result.data.totals.customers >= 1);
+assert.ok(result.data.totals.carriers >= 1);
+
 result = await api("/api/terminal/operations", { token: terminalToken, body: {
   id: operation.id, status: "authorized", driverName: "Transportista Prueba", driverPhone: "+50760000000", vehiclePlate: "AB1234", gateLane: "03",
 } });

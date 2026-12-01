@@ -25,6 +25,7 @@ const TERMINAL_VISTAS = [
   { id: "ttt", nombre: "TTT" },
   { id: "citas", nombre: "Citas TAS" },
   { id: "cargas", nombre: "Expedientes" },
+  { id: "registros", nombre: "Registros" },
   { id: "mejora", nombre: "Mejora A3" },
   { id: "usuarios", nombre: "Usuarios" },
   { id: "integraciones", nombre: "Integraciones" },
@@ -150,7 +151,7 @@ function renderResumenTerminal(panel, estado, usuario) {
         <span class="seccion-etiqueta">DECISIÓN DEL TURNO</span>
         <div class="terminal-decision ${cumplePlan ? "aprobable" : "revisar"}"><i></i><div><strong>${cumplePlan ? "Escenario listo para revisión" : "Ajuste adicional requerido"}</strong><p>${cumplePlan ? "Los cinco límites operativos principales cumplen la meta configurada." : `${alertas.filter((item) => item.tipo !== "ok").length} condiciones necesitan atención antes de aprobar el plan.`}</p></div></div>
         <div class="terminal-alertas">${alertas.map((alerta) => `<div class="terminal-alerta ${alerta.tipo}"><i></i><div><strong>${alerta.titulo}</strong><p>${alerta.texto}</p></div></div>`).join("")}</div>
-        <button type="button" class="boton terminal-guardar-plan" data-terminal-guardar ${cumplePlan ? "" : "disabled"}>Guardar plan para aprobación</button>
+        <button type="button" class="boton terminal-guardar-plan" data-terminal-guardar>${cumplePlan ? "Guardar plan para aprobación" : "Guardar como borrador para ajustar"}</button>
         <p class="terminal-mensaje-plan" data-terminal-mensaje>${TERMINAL_ESTADO.mensaje}</p>
       </article>
     </section>
@@ -201,7 +202,7 @@ function renderResumenTerminal(panel, estado, usuario) {
   panel.querySelector("[data-terminal-guardar]").addEventListener("click", () => {
     const plan = {
       id: `PLAN-${Date.now().toString(36).toUpperCase().slice(-7)}`,
-      estado: "Pendiente de aprobación",
+      estado: cumplePlan ? "Pendiente de aprobación" : "Borrador · requiere ajustes",
       dia: estado.dia,
       autor: usuario.nombre,
       usuarioId: usuario.id,
@@ -215,7 +216,9 @@ function renderResumenTerminal(panel, estado, usuario) {
       creado: new Date().toISOString(),
     };
     guardarPlanTerminal(plan);
-    TERMINAL_ESTADO.mensaje = `${plan.id} guardado para revisión del supervisor.`;
+    TERMINAL_ESTADO.mensaje = cumplePlan
+      ? `${plan.id} guardado para revisión del supervisor.`
+      : `${plan.id} guardado como borrador. Corrige las alertas antes de solicitar aprobación.`;
     renderTerminalUser(panel.closest("#contenido-modulo") || panel.parentElement, estado);
   });
 
@@ -476,6 +479,70 @@ async function renderUsuariosTerminal(panel, usuario, aviso = "") {
   }
 }
 
+async function renderRegistrosTerminal(panel) {
+  panel.className = "terminal-vista terminal-registros-vista";
+  panel.innerHTML = `<section class="terminal-usuarios-cargando" aria-live="polite">Consultando clientes y transportistas registrados…</section>`;
+  try {
+    const datos = await GateFlowAcceso.api("/api/terminal/registries");
+    if (!panel.isConnected) return;
+    const clientes = Array.isArray(datos.customers) ? datos.customers : [];
+    const transportistas = Array.isArray(datos.carriers) ? datos.carriers : [];
+    const fecha = (valor) => valor ? new Date(valor).toLocaleString("es-PA") : "Sin actividad";
+    const estadoCliente = (estado) => estado === "active" ? "Activo" : estado === "blocked" ? "Bloqueado" : "Pendiente";
+    const tarjetasClientes = () => clientes.map((item) => `
+      <article class="terminal-registro" data-registro-texto="${GateFlowAcceso.escapar(`${item.name} ${item.email} ${item.status}`.toLowerCase())}">
+        <header><div><span>Customer User</span><h4>${GateFlowAcceso.escapar(item.name)}</h4></div><b class="estado-${GateFlowAcceso.escapar(item.status)}">${GateFlowAcceso.escapar(estadoCliente(item.status))}</b></header>
+        <dl><div><dt>Correo</dt><dd>${GateFlowAcceso.escapar(item.email)}</dd></div><div><dt>Cargas vinculadas</dt><dd>${item.cargo_count}</dd></div><div><dt>Operaciones</dt><dd>${item.operation_count}</dd></div><div><dt>Registro</dt><dd>${GateFlowAcceso.escapar(fecha(item.created_at))}</dd></div></dl>
+        <small>Última actividad: ${GateFlowAcceso.escapar(fecha(item.last_activity))}</small>
+      </article>`).join("");
+    const tarjetasTransportistas = () => transportistas.map((item) => `
+      <article class="terminal-registro" data-registro-texto="${GateFlowAcceso.escapar(`${item.driver_name || ""} ${item.driver_phone || ""} ${item.carrier_name || ""} ${item.vehicle_plate || ""}`.toLowerCase())}">
+        <header><div><span>Transportista</span><h4>${GateFlowAcceso.escapar(item.driver_name || "Responsable pendiente")}</h4></div><b class="${item.whatsapp_opt_in_at ? "estado-active" : "estado-pending"}">${item.whatsapp_opt_in_at ? "WhatsApp autorizado" : "Sin consentimiento"}</b></header>
+        <dl><div><dt>Empresa</dt><dd>${GateFlowAcceso.escapar(item.carrier_name || "No indicada")}</dd></div><div><dt>WhatsApp</dt><dd>${GateFlowAcceso.escapar(item.driver_phone || "No registrado")}</dd></div><div><dt>Placa</dt><dd>${GateFlowAcceso.escapar(item.vehicle_plate || "Pendiente")}</dd></div><div><dt>Operaciones</dt><dd>${item.operation_count}</dd></div></dl>
+        <small>Última actividad: ${GateFlowAcceso.escapar(fecha(item.last_activity))}</small>
+      </article>`).join("");
+
+    panel.innerHTML = `
+      <section class="terminal-registros-cabecera">
+        <div><span class="seccion-etiqueta">DIRECTORIO OPERATIVO</span><h3>Clientes y transportistas</h3><p>Consulta quién participa en cada operación. Los clientes nacen en Customer User; los transportistas se registran al completar su expediente y Pase QR.</p></div>
+        <aside><article><strong>${clientes.length}</strong><span>Clientes</span></article><article><strong>${transportistas.length}</strong><span>Transportistas</span></article></aside>
+      </section>
+      <label class="terminal-registros-busqueda"><span>Buscar por nombre, correo, empresa, teléfono o placa</span><input type="search" data-registros-buscar placeholder="Ej. AB1234 o cliente@empresa.com" autocomplete="off"></label>
+      <nav class="terminal-registros-tabs" aria-label="Tipo de registro">
+        <button type="button" class="activo" data-registro-tab="clientes">Clientes <span>${clientes.length}</span></button>
+        <button type="button" data-registro-tab="transportistas">Transportistas <span>${transportistas.length}</span></button>
+      </nav>
+      <section class="terminal-registros-lista" data-registro-panel="clientes">
+        ${clientes.length ? tarjetasClientes() : `<div class="terminal-registros-vacio"><h4>No hay clientes registrados</h4><p>Las cuentas creadas desde Customer User aparecerán aquí.</p></div>`}
+      </section>
+      <section class="terminal-registros-lista" data-registro-panel="transportistas" hidden>
+        ${transportistas.length ? tarjetasTransportistas() : `<div class="terminal-registros-vacio"><h4>No hay transportistas registrados</h4><p>Aparecerán cuando se complete un expediente operativo y su Pase QR.</p></div>`}
+      </section>
+      <p class="terminal-registros-sin-resultados" data-registros-sin-resultados hidden>No hay coincidencias con esa búsqueda.</p>`;
+
+    const buscador = panel.querySelector("[data-registros-buscar]");
+    const filtrar = () => {
+      const activo = panel.querySelector("[data-registro-panel]:not([hidden])");
+      const consulta = buscador.value.trim().toLowerCase();
+      let visibles = 0;
+      activo.querySelectorAll("[data-registro-texto]").forEach((tarjeta) => {
+        const coincide = !consulta || tarjeta.dataset.registroTexto.includes(consulta);
+        tarjeta.hidden = !coincide;
+        if (coincide) visibles += 1;
+      });
+      panel.querySelector("[data-registros-sin-resultados]").hidden = visibles > 0 || !activo.querySelector("[data-registro-texto]");
+    };
+    buscador.addEventListener("input", filtrar);
+    panel.querySelectorAll("[data-registro-tab]").forEach((boton) => boton.addEventListener("click", () => {
+      panel.querySelectorAll("[data-registro-tab]").forEach((item) => item.classList.toggle("activo", item === boton));
+      panel.querySelectorAll("[data-registro-panel]").forEach((item) => { item.hidden = item.dataset.registroPanel !== boton.dataset.registroTab; });
+      filtrar();
+    }));
+  } catch (error) {
+    panel.innerHTML = `<section class="terminal-usuarios-bloqueado"><h3>No fue posible abrir los registros.</h3><p>${GateFlowAcceso.escapar(error.message)}</p></section>`;
+  }
+}
+
 async function renderCargasClientesTerminal(panel, aviso = "") {
   const opcionesEstado = [
     ["pending", "Pendiente de validación"],
@@ -732,6 +799,7 @@ async function renderTerminalUser(contenedor, estado) {
   if (TERMINAL_ESTADO.vista === "resumen") renderResumenTerminal(panel, estado, usuario);
   else if (TERMINAL_ESTADO.vista === "patio") renderPatioFlujoTerminal(panel, estado);
   else if (TERMINAL_ESTADO.vista === "cargas") renderCargasClientesTerminal(panel);
+  else if (TERMINAL_ESTADO.vista === "registros") renderRegistrosTerminal(panel);
   else if (TERMINAL_ESTADO.vista === "usuarios") renderUsuariosTerminal(panel, usuario);
   else if (TERMINAL_ESTADO.vista === "integraciones") renderIntegracionesTerminal(panel);
   else renderAnalisisTerminal(panel, TERMINAL_ESTADO.vista, estado);
