@@ -786,6 +786,7 @@ async function estadoIntegracionesTerminal(request, env) {
   const whatsapp = configuracionWhatsapp(env);
   const whatsappParcial = Boolean(env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_PHONE_NUMBER_ID
     || env.WHATSAPP_BUSINESS_ACCOUNT_ID || env.WHATSAPP_APP_SECRET || env.WHATSAPP_VERIFY_TOKEN);
+  const webhookWhatsAppVerificado = Boolean(env.WHATSAPP_VERIFY_TOKEN);
 
   const integrations = [
     {
@@ -821,10 +822,14 @@ async function estadoIntegracionesTerminal(request, env) {
       status_label: whatsapp.ready ? "Conectado" : whatsappParcial ? "Configuración incompleta" : "Pendiente",
       summary: whatsapp.ready
         ? "Meta Cloud API y el webhook están configurados para enviar avisos y recibir estados de entrega."
-        : "Las alertas actuales son una demostración y no se envían automáticamente por WhatsApp.",
+        : webhookWhatsAppVerificado
+          ? "El webhook de Meta ya está verificado. El envío automático sigue pendiente del número autorizado y las credenciales permanentes."
+          : "Las alertas actuales son una demostración y no se envían automáticamente por WhatsApp.",
       next_step: whatsapp.ready
         ? "Realizar un envío controlado y comprobar los estados enviado, entregado y leído."
-        : "Configurar Meta Cloud API, aprobar la plantilla y validar el webhook de estados.",
+        : webhookWhatsAppVerificado
+          ? "Registrar el número autorizado, generar la credencial permanente, añadir el secreto de la app y aprobar la plantilla."
+          : "Configurar Meta Cloud API, aprobar la plantilla y validar el webhook de estados.",
     },
     {
       id: "dwell",
