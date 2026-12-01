@@ -476,11 +476,13 @@ MODULOS.push({
         const etiqueta = contenedor.querySelector("[data-whatsapp-estado]");
         const nota = contenedor.querySelector("[data-whatsapp-nota]");
         if (!etiqueta || !nota) return;
-        etiqueta.textContent = datos.enabled ? "Conectado" : "Pendiente";
+        etiqueta.textContent = datos.enabled ? "Conectado" : datos.assisted ? "Modo asistido" : "Pendiente";
         etiqueta.classList.toggle("conectado", Boolean(datos.enabled));
         nota.textContent = datos.enabled
           ? "Meta Cloud API está disponible. Los avisos automáticos se envían solo desde expedientes oficiales con consentimiento."
-          : "Esta vista permite explorar la secuencia. El envío automático se habilita al completar la configuración empresarial.";
+          : datos.assisted
+            ? "La terminal puede abrir y enviar cada aviso operativo por WhatsApp. La automatización total se activará al aprobar Meta el remitente empresarial."
+            : "Esta vista permite explorar la secuencia. El envío automático se habilita al completar la configuración empresarial.";
       })
       .catch(() => {});
   },

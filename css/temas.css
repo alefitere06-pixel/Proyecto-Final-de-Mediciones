@@ -2849,6 +2849,8 @@ body[data-terminal-vista="ttt"] .terminal-hero { --terminal-fondo: url("../img/g
 .terminal-whatsapp-estado.estado-delivered,
 .terminal-whatsapp-estado.estado-read { border-left-color: #45c2ae !important; }
 .terminal-whatsapp-estado.estado-failed { border-left-color: #e13b56 !important; }
+.terminal-whatsapp-estado a { display: inline-block; margin-top: 9px; color: #83efa9; font-size: .7rem; font-weight: 850; text-decoration: none; }
+.terminal-whatsapp-estado a:hover { color: #fff; text-decoration: underline; }
 .terminal-carga-form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; padding-top: 15px; border-top: 1px solid rgba(255,255,255,.09); }
 .terminal-carga-form label { display: grid; gap: 6px; color: rgba(255,255,255,.57); font-size: .72rem; font-weight: 750; }
 .terminal-carga-form input, .terminal-carga-form select, .terminal-carga-form textarea { width: 100%; box-sizing: border-box; padding: 11px 12px; border: 1px solid rgba(255,255,255,.14); border-radius: 9px; outline: 0; background: rgba(255,255,255,.07); color: #fff; font: inherit; resize: vertical; }

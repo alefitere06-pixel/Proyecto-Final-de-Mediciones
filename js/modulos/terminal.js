@@ -543,6 +543,46 @@ async function renderRegistrosTerminal(panel) {
   }
 }
 
+function avisoWhatsappAsistido(item) {
+  if (!item.whatsapp_opt_in_at) return null;
+  const destinatario = String(item.driver_phone || "").replace(/\D/g, "");
+  if (destinatario.length < 10) return null;
+
+  const posicion = Number(item.queue_position || 0);
+  let evento = "";
+  let instruccion = "";
+  let etiqueta = "";
+  if (["queued", "called"].includes(item.status) && posicion >= 1 && posicion <= 10) {
+    evento = `Posición ${posicion} en la fila virtual`;
+    instruccion = posicion <= 3
+      ? "Prepárate para iniciar el traslado cuando GateFlow lo autorice."
+      : "Permanece en tu ubicación y espera el siguiente aviso.";
+    etiqueta = `Enviar aviso ${posicion} por WhatsApp ↗`;
+  } else if (item.status === "authorized") {
+    evento = "Ingreso autorizado";
+    instruccion = `Dirígete al carril ${item.gate_lane || "asignado"} dentro de la vigencia del pase.`;
+    etiqueta = "Enviar autorización por WhatsApp ↗";
+  } else {
+    return null;
+  }
+
+  const enlacePase = `${window.location.origin}/?pass=${encodeURIComponent(item.qr_public_id || "")}&token=${encodeURIComponent(item.qr_token || "")}#pase`;
+  const mensaje = [
+    `GateFlow · ${item.id}`,
+    `Hola ${item.driver_name || "Transportista"}.`,
+    `${evento}. ${instruccion}`,
+    `Operación: ${item.operation_type || "operación portuaria"}`,
+    `Pase actualizado: ${enlacePase}`,
+  ].join("\n");
+  return { href: `https://wa.me/${destinatario}?text=${encodeURIComponent(mensaje)}`, etiqueta };
+}
+
+function botonWhatsappAsistido(item) {
+  const aviso = avisoWhatsappAsistido(item);
+  if (!aviso) return "";
+  return `<a href="${GateFlowAcceso.escapar(aviso.href)}" target="_blank" rel="noopener">${GateFlowAcceso.escapar(aviso.etiqueta)}</a>`;
+}
+
 async function renderCargasClientesTerminal(panel, aviso = "") {
   const opcionesEstado = [
     ["pending", "Pendiente de validación"],
@@ -594,7 +634,7 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
                 <p><span>Operación</span><strong>${GateFlowAcceso.escapar(item.operation_type)}</strong><small>${GateFlowAcceso.escapar(item.requested_date)} · ${GateFlowAcceso.escapar(item.time_slot)}</small></p>
                 <p><span>Fila virtual</span><strong>${GateFlowAcceso.escapar(item.queue_position)} por delante</strong><small>${GateFlowAcceso.escapar(item.instruction)}</small></p>
                 <p><span>Acceso</span><strong>${GateFlowAcceso.escapar(item.gate_lane || "Sin carril")}</strong><small>Placa ${GateFlowAcceso.escapar(item.vehicle_plate || "pendiente")}</small></p>
-                <p class="terminal-whatsapp-estado estado-${GateFlowAcceso.escapar(item.whatsapp_status || "none")}"><span>WhatsApp</span><strong>${GateFlowAcceso.escapar((estadosWhatsapp[item.whatsapp_status] || ["Sin aviso"])[0])}</strong><small>${GateFlowAcceso.escapar(item.whatsapp_error_message || (estadosWhatsapp[item.whatsapp_status] || ["", item.whatsapp_opt_in_at ? "Canal autorizado; espera un cambio de turno." : "Consentimiento pendiente."])[1])}</small></p>
+                <p class="terminal-whatsapp-estado estado-${GateFlowAcceso.escapar(item.whatsapp_status || "none")}"><span>WhatsApp</span><strong>${GateFlowAcceso.escapar((estadosWhatsapp[item.whatsapp_status] || ["Modo asistido"])[0])}</strong><small>${GateFlowAcceso.escapar(item.whatsapp_error_message || (estadosWhatsapp[item.whatsapp_status] || ["", item.whatsapp_opt_in_at ? "El aviso está listo para enviarse desde esta pantalla." : "Consentimiento pendiente."])[1])}</small>${botonWhatsappAsistido(item)}</p>
               </div>
               <form class="terminal-expediente-form" data-actualizar-operacion>
                 <input type="hidden" name="id" value="${GateFlowAcceso.escapar(item.id)}">

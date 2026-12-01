@@ -97,6 +97,12 @@ assert.equal(result.data.integrations.find((item) => item.id === "maps").status,
 assert.equal(result.data.integrations.find((item) => item.id === "whatsapp").status, "pending");
 assert.ok(result.data.scope);
 
+result = await api("/api/public/whatsapp-status");
+assert.equal(result.status, 200);
+assert.equal(result.data.enabled, false);
+assert.equal(result.data.assisted, true);
+assert.equal(result.data.mode, "assisted");
+
 Object.assign(env, {
   WHATSAPP_ACCESS_TOKEN: "meta-test-token",
   WHATSAPP_PHONE_NUMBER_ID: "123456789",
@@ -123,6 +129,8 @@ globalThis.fetch = async (input, init = {}) => {
 result = await api("/api/public/whatsapp-status");
 assert.equal(result.status, 200);
 assert.equal(result.data.enabled, true);
+assert.equal(result.data.assisted, false);
+assert.equal(result.data.mode, "automatic");
 result = await api("/api/terminal/integrations", { token: terminalToken });
 assert.equal(result.data.integrations.find((item) => item.id === "whatsapp").status, "connected");
 

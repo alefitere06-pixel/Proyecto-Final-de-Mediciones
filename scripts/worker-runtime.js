@@ -823,7 +823,7 @@ async function estadoIntegracionesTerminal(request, env) {
       summary: whatsapp.ready
         ? "Meta Cloud API y el webhook están configurados para enviar avisos y recibir estados de entrega."
         : webhookWhatsAppVerificado
-          ? "El webhook de Meta ya está verificado. El envío automático sigue pendiente del número autorizado y las credenciales permanentes."
+          ? "El webhook de Meta ya está verificado. El modo asistido permite enviar los avisos desde cada expediente mientras Meta habilita el remitente automático."
           : "Las alertas actuales son una demostración y no se envían automáticamente por WhatsApp.",
       next_step: whatsapp.ready
         ? "Realizar un envío controlado y comprobar los estados enviado, entregado y leído."
@@ -1145,7 +1145,13 @@ async function notificarWhatsappOperacion(env, request, operacion) {
 }
 
 function estadoPublicoWhatsapp(env) {
-  return respuestaJson({ ok: true, enabled: configuracionWhatsapp(env).outboundReady });
+  const configuracion = configuracionWhatsapp(env);
+  return respuestaJson({
+    ok: true,
+    enabled: configuracion.outboundReady,
+    assisted: !configuracion.outboundReady,
+    mode: configuracion.outboundReady ? "automatic" : "assisted",
+  });
 }
 
 async function webhookWhatsapp(request, env, url) {
