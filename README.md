@@ -172,7 +172,7 @@ si se ejecuta otra vez se obtienen exactamente los mismos datos. Produce `data/l
 | Tiempo de servicio | Media 4 min (rango 2–6 min) | Rango que da el enunciado. |
 | Tiempo en patio | 35 min (+10 min día de buque) ± 5 | Supuesto: patio más congestionado con buque. |
 | Gate de salida | 3 min | Supuesto. |
-| Capacidad de la vía de acceso | 40 camiones | ~700 m de vía útil ÷ ~18 m por camión con separación. _(Pendiente: medir en mapa y justificar.)_ |
+| Capacidad de la vía de acceso | 40 camiones | Estimación académica: ~700 m de vía útil ÷ ~18 m por camión con separación. Debe calibrarse con medición autorizada antes de producción. |
 | Piloto TAS | 60 % con cita, 80 % puntuales, 12 % no-show | Supuestos del grupo para el piloto de citas. |
 
 ### Supuestos de la propuesta (escenarios, `js/escenarios.js`)

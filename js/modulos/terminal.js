@@ -27,6 +27,7 @@ const TERMINAL_VISTAS = [
   { id: "cargas", nombre: "Expedientes" },
   { id: "registros", nombre: "Registros" },
   { id: "mejora", nombre: "Mejora A3" },
+  { id: "fundamento", nombre: "Fundamento KPI" },
   { id: "usuarios", nombre: "Usuarios" },
   { id: "integraciones", nombre: "Integraciones" },
 ];
@@ -790,6 +791,106 @@ async function renderIntegracionesTerminal(panel) {
   }
 }
 
+function renderFundamentoTerminal(panel) {
+  panel.className = "terminal-vista terminal-fundamento-vista";
+  const kpis = [
+    { simbolo: "λ", nombre: "Llegadas por hora", formula: "Conteo de camiones que llegan durante una hora", unidad: "camiones/h", meta: "Demanda observada", decision: "Identificar la hora pico y anticipar capacidad." },
+    { simbolo: "μ·c", nombre: "Capacidad de garita", formula: "(60 ÷ servicio en minutos) × carriles abiertos", unidad: "camiones/h", meta: "Mayor que la demanda con margen", decision: "Definir cuántos carriles deben operar." },
+    { simbolo: "ρ", nombre: "Utilización", formula: "λ ÷ (μ·c) × 100", unidad: "%", meta: "≤ 85 %", decision: "Detectar saturación antes de que la cola crezca." },
+    { simbolo: "Lq", nombre: "Longitud de cola", formula: "máx(0, cola anterior + llegadas − capacidad)", unidad: "camiones", meta: "≤ 40", decision: "Comprobar si la fila cabe en el acceso." },
+    { simbolo: "Wq", nombre: "Tiempo de espera", formula: "Lq ÷ λ × 60", unidad: "minutos", meta: "≤ 30 min", decision: "Medir el desperdicio por espera y el efecto del TAS." },
+    { simbolo: "TTT", nombre: "Truck Turn Time", formula: "espera + entrada + patio + salida", unidad: "minutos", meta: "≤ 90 min", decision: "Localizar la etapa que alarga el ciclo del camión." },
+    { simbolo: "H", nombre: "Horas con desborde", formula: "Conteo de horas en las que Lq supera 40", unidad: "h/día", meta: "0 h", decision: "Medir el impacto de la cola sobre la vía pública." },
+    { simbolo: "TAS", nombre: "Cumplimiento de citas", formula: "dentro de franja ÷ citas usadas × 100", unidad: "%", meta: "≥ 85 %", decision: "Evaluar si las franjas organizan realmente las llegadas." },
+    { simbolo: "NS", nombre: "No-show", formula: "citas no usadas ÷ citas reservadas × 100", unidad: "%", meta: "≤ 10 %", decision: "Ajustar cupos y reglas frente a reservas desperdiciadas." },
+    { simbolo: "VP", nombre: "Camiones en vía pública", formula: "máx(0, Lq − capacidad de acceso)", unidad: "camiones", meta: "0", decision: "Cuantificar el problema que GateFlow debe evitar." },
+  ];
+
+  panel.innerHTML = `
+    <section class="fundamento-hero">
+      <div>
+        <span class="seccion-etiqueta">TEMA 1 · COLA EN LA GARITA DE BALBOA</span>
+        <h3>La base operativa detrás del dashboard</h3>
+        <p>GateFlow convierte la llegada de camiones, la capacidad del gate y la formación de la cola en decisiones verificables. No es una colección de gráficas: permite medir, probar un cambio y comprobar si alcanza la meta.</p>
+        <div class="fundamento-acciones">
+          <a class="boton" href="#terminal/resumen">Abrir dashboard</a>
+          <button class="boton secundario" type="button" data-fundamento-imprimir>Imprimir guía</button>
+        </div>
+      </div>
+      <aside>
+        <span>Objetivo operativo</span>
+        <strong>0 camiones</strong>
+        <p>fuera de la vía de acceso</p>
+        <small>Base académica: teoría de colas, Ley de Little, TAS y mejora Lean A3.</small>
+      </aside>
+    </section>
+
+    <section class="fundamento-flujo" aria-label="Flujo de decisión del dashboard">
+      <article><span>01</span><strong>Medir demanda</strong><small>Llegadas λ</small></article><i>→</i>
+      <article><span>02</span><strong>Medir capacidad</strong><small>Servicio μ·c</small></article><i>→</i>
+      <article><span>03</span><strong>Diagnosticar</strong><small>ρ, Lq, Wq y TTT</small></article><i>→</i>
+      <article><span>04</span><strong>Intervenir</strong><small>TAS, fila virtual y QR</small></article><i>→</i>
+      <article><span>05</span><strong>Verificar</strong><small>Actual frente a propuesta</small></article>
+    </section>
+
+    <section class="fundamento-seccion">
+      <header><div><span class="seccion-etiqueta">FÓRMULAS DEL CURSO</span><h3>Los KPI que utiliza GateFlow</h3></div><p>Cada indicador responde una pregunta operativa, conserva su unidad y se compara con una meta visible.</p></header>
+      <div class="fundamento-kpis">
+        ${kpis.map((kpi) => `
+          <article>
+            <header><b>${kpi.simbolo}</b><div><strong>${kpi.nombre}</strong><small>${kpi.unidad}</small></div></header>
+            <code>${kpi.formula}</code>
+            <p>${kpi.decision}</p>
+            <footer><span>Meta del proyecto</span><strong>${kpi.meta}</strong></footer>
+          </article>`).join("")}
+      </div>
+    </section>
+
+    <section class="fundamento-ejemplo">
+      <div class="fundamento-ejemplo-intro">
+        <span class="seccion-etiqueta">VERIFICACIÓN MANUAL</span>
+        <h3>Ejemplo: día 2 · 08:00</h3>
+        <p>Con 106 llegadas, 5 carriles, 4,08 minutos por atención y una cola anterior de 19,83 camiones, el cálculo manual coincide con el dashboard.</p>
+        <div class="fundamento-datos"><span><b>106</b> llegadas/h</span><span><b>5</b> carriles</span><span><b>4,08</b> min/atención</span><span><b>19,83</b> cola anterior</span></div>
+      </div>
+      <div class="fundamento-calculos">
+        <article><span>Capacidad</span><code>(60 ÷ 4,08) × 5</code><strong>73,53 cam/h</strong></article>
+        <article class="alerta"><span>Utilización</span><code>106 ÷ 73,53 × 100</code><strong>144,2 %</strong></article>
+        <article class="alerta"><span>Cola final</span><code>19,83 + 106 − 73,53</code><strong>52,30 camiones</strong></article>
+        <article><span>Espera</span><code>52,30 ÷ 106 × 60</code><strong>29,6 min</strong></article>
+      </div>
+    </section>
+
+    <section class="fundamento-decision">
+      <div>
+        <span class="seccion-etiqueta">CÓMO DEFENDER LA DECISIÓN</span>
+        <h3>Una sexta ventanilla mejora la operación, pero no resuelve todo.</h3>
+        <p>La capacidad sube a 88,24 camiones/h, la cola baja a 23 y la espera a 13 minutos. Sin embargo, la utilización permanece en 120,1 %, por encima de la meta de 85 %. Por eso GateFlow recomienda combinar capacidad, citas dinámicas, pre-registro y fila virtual.</p>
+      </div>
+      <aside><span>Conclusión correcta</span><strong>Medir → intervenir → volver a medir</strong><small>El dashboard apoya una decisión; no presenta una mejora como exitosa si todavía incumple una meta.</small></aside>
+    </section>
+
+    <section class="fundamento-fuentes">
+      <article><b>MODELO ACADÉMICO</b><strong>30 días reproducibles</strong><p>Datos operativos simulados con semilla fija 42, horas pico, variación diaria y días de buque.</p></article>
+      <article><b>REFERENCIA OFICIAL</b><strong>Contexto AMP</strong><p>Las cifras públicas de movimiento portuario se muestran como contexto y nunca como registros internos del gate.</p></article>
+      <article><b>METAS DEL GRUPO</b><strong>Política para comparar</strong><p>Los límites de 85 %, 30 min, 90 min y 10 % son metas académicas configurables; no se atribuyen a la terminal.</p></article>
+    </section>
+
+    <section class="fundamento-guion">
+      <span class="seccion-etiqueta">GUION DE PRESENTACIÓN</span>
+      <h3>Explícalo en cinco pasos</h3>
+      <ol>
+        <li><span>1</span><div><strong>Problema</strong><p>La cola de camiones supera el espacio del acceso y afecta la vía pública.</p></div></li>
+        <li><span>2</span><div><strong>Medición</strong><p>Comparamos llegadas, capacidad, utilización, cola, espera y TTT.</p></div></li>
+        <li><span>3</span><div><strong>Diagnóstico</strong><p>Si ρ supera 100 %, la demanda excede la capacidad y la cola seguirá creciendo.</p></div></li>
+        <li><span>4</span><div><strong>Solución</strong><p>GateFlow organiza citas, mantiene una fila virtual y libera el QR solo cuando existe capacidad.</p></div></li>
+        <li><span>5</span><div><strong>Resultado</strong><p>El escenario se aprueba únicamente si los KPI cumplen las metas configuradas.</p></div></li>
+      </ol>
+    </section>`;
+
+  panel.querySelector("[data-fundamento-imprimir]")?.addEventListener("click", () => window.print());
+}
+
 async function renderTerminalUser(contenedor, estado) {
   const modulo = MODULOS.find((item) => item.id === "terminal");
   const vistaSolicitada = TERMINAL_VISTAS.some((item) => item.id === TERMINAL_ESTADO.vista) ? TERMINAL_ESTADO.vista : "resumen";
@@ -841,6 +942,7 @@ async function renderTerminalUser(contenedor, estado) {
   else if (TERMINAL_ESTADO.vista === "cargas") renderCargasClientesTerminal(panel);
   else if (TERMINAL_ESTADO.vista === "registros") renderRegistrosTerminal(panel);
   else if (TERMINAL_ESTADO.vista === "usuarios") renderUsuariosTerminal(panel, usuario);
+  else if (TERMINAL_ESTADO.vista === "fundamento") renderFundamentoTerminal(panel);
   else if (TERMINAL_ESTADO.vista === "integraciones") renderIntegracionesTerminal(panel);
   else renderAnalisisTerminal(panel, TERMINAL_ESTADO.vista, estado);
 }

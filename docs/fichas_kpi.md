@@ -1,8 +1,9 @@
-# Fichas de KPI · GateFlow (BORRADOR)
+# Fichas de KPI · GateFlow
 
-> Borrador para el Hito 2. Cada responsable revisa y completa la ficha de los KPI de su módulo.
-> Fórmulas implementadas en `js/kpi.js`. Fuente de todos los datos: `data/llegadas.js`
-> (generado por `data/generar_datos.py`, datos **simulados**).
+> Base académica para la defensa del Tema 1: cola para entrar a la garita de Balboa.
+> Fórmulas implementadas en `js/kpi.js`. Fuente de los datos operativos del modelo:
+> `data/llegadas.js` (generado por `data/generar_datos.py`, datos **simulados y reproducibles**).
+> Las metas son políticas de comparación propuestas por el grupo y no se atribuyen a la terminal.
 
 ---
 
@@ -52,7 +53,7 @@
 | Definición | Minutos que un camión espera desde que llega a la cola hasta que entra a la garita |
 | Fórmula | Ley de Little: Wq = Lq ÷ λ (× 60 para minutos) |
 | Unidad y frecuencia | min · por hora y promedio del día |
-| Meta | ≤ 30 min (propuesta del grupo: _justificar_) |
+| Meta | ≤ 30 min, umbral académico del grupo para limitar la espera antes del gate |
 | Fuente del dato | Lq y λ |
 | Decisión que apoya | Cuántos carriles abrir y si conviene el TAS |
 
@@ -62,7 +63,7 @@
 | Definición | Tiempo total del camión desde que llega a la cola hasta que sale |
 | Fórmula | TTT = espera afuera + gate de entrada + patio + gate de salida |
 | Unidad y frecuencia | min · promedio del día ponderado por llegadas |
-| Meta | ≤ 90 min (_justificar_) |
+| Meta | ≤ 90 min, umbral académico del grupo para controlar el ciclo completo |
 | Fuente del dato | Wq, `servicio_min`, `patio_min`, `gate_salida_min` |
 | Decisión que apoya | En qué etapa se pierde el tiempo |
 
@@ -85,7 +86,7 @@
 | Meta | ≥ 85 % |
 | Fuente del dato | `DATOS.citas_piloto` (`dentro_franja`, `usadas`) |
 | Decisión que apoya | Si el TAS funciona o hace falta penalizar llegadas fuera de franja |
-| Nota | Se toma "camiones con cita" = camiones que llegaron con cita (`usadas`). _Confirmar con el profesor._ |
+| Nota | Para el prototipo, "camiones con cita" corresponde a las citas utilizadas; en producción se conservarían además las reservas y llegadas fuera de franja como eventos separados. |
 
 ## 9. No-show
 | Campo | Detalle |
