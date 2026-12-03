@@ -1,6 +1,18 @@
 const RECURSOS = __RECURSOS__;
 const TIPOS = __TIPOS__;
 const ITERACIONES_CLAVE_CLIENTE = 100000;
+const DOCUMENTOS_CARGA_REQUERIDOS = [
+  { id: "bill_of_lading", label: "Documento de transporte (BL)" },
+  { id: "carrier_release", label: "Liberación de naviera / orden de retiro" },
+  { id: "customs_clearance", label: "Autorización o levante aduanero" },
+];
+const TIPOS_DOCUMENTO_CARGA = new Map(DOCUMENTOS_CARGA_REQUERIDOS.map((item) => [item.id, item.label]));
+const ESTADOS_DOCUMENTO_CARGA = {
+  missing: "Pendiente de cargar",
+  uploaded: "En revisión",
+  approved: "Aprobado",
+  observed: "Requiere corrección",
+};
 
 const CABECERAS_JSON = {
   "content-type": "application/json; charset=utf-8",
@@ -193,6 +205,20 @@ async function asegurarEsquema(env) {
       source TEXT NOT NULL DEFAULT 'GateFlow',
       event_at TEXT NOT NULL
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS cargo_documents (
+      id TEXT PRIMARY KEY,
+      cargo_link_id TEXT NOT NULL,
+      customer_user_id TEXT NOT NULL,
+      document_type TEXT NOT NULL,
+      original_name TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      object_key TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'uploaded',
+      review_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS terminal_authorizations (
       email TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -256,6 +282,8 @@ async function asegurarEsquema(env) {
     db.prepare("CREATE INDEX IF NOT EXISTS idx_customer_cargo_container_status ON customer_cargo_links(container_number, status)"),
     db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_cargo_owner_booking ON customer_cargo_links(user_id, container_number, booking_reference)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_cargo_events_link_event ON cargo_events(cargo_link_id, event_at)"),
+    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_cargo_documents_type ON cargo_documents(cargo_link_id, document_type)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_cargo_documents_customer_updated ON cargo_documents(customer_user_id, updated_at)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_terminal_authorizations_status_updated ON terminal_authorizations(status, updated_at)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_operations_customer_created ON gateflow_operations(customer_user_id, created_at)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_operations_status_date ON gateflow_operations(status, requested_date, time_slot)"),
@@ -787,6 +815,7 @@ async function estadoIntegracionesTerminal(request, env) {
   const whatsappParcial = Boolean(env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_PHONE_NUMBER_ID
     || env.WHATSAPP_BUSINESS_ACCOUNT_ID || env.WHATSAPP_APP_SECRET || env.WHATSAPP_VERIFY_TOKEN);
   const webhookWhatsAppVerificado = Boolean(env.WHATSAPP_VERIFY_TOKEN);
+  const documentosActivos = Boolean(env.DOCUMENTS);
 
   const integrations = [
     {
@@ -832,6 +861,18 @@ async function estadoIntegracionesTerminal(request, env) {
           : "Configurar Meta Cloud API, aprobar la plantilla y validar el webhook de estados.",
     },
     {
+      id: "documents",
+      name: "Expediente documental",
+      status: documentosActivos ? "connected" : "pending",
+      status_label: documentosActivos ? "Configurado" : "Pendiente",
+      summary: documentosActivos
+        ? "Los archivos del Customer User se almacenan de forma privada y la terminal controla su aprobación."
+        : "Falta habilitar el almacenamiento privado para los documentos de carga.",
+      next_step: documentosActivos
+        ? "Probar carga, visualización, observación y aprobación de los tres documentos."
+        : "Habilitar el vínculo DOCUMENTS del alojamiento antes de recibir archivos.",
+    },
+    {
       id: "dwell",
       name: "Dwell Time del patio",
       status: "partial",
@@ -857,6 +898,184 @@ async function estadoIntegracionesTerminal(request, env) {
   });
 }
 
+async function documentosCarga(env, cargoLinkId) {
+  const resultado = await env.DB.prepare(`SELECT id, document_type, original_name, content_type,
+      size_bytes, status, review_note, created_at, updated_at
+    FROM cargo_documents WHERE cargo_link_id = ? ORDER BY updated_at DESC`)
+    .bind(cargoLinkId).all();
+  const porTipo = new Map((resultado.results || []).map((item) => [item.document_type, item]));
+  return DOCUMENTOS_CARGA_REQUERIDOS.map((requerido) => {
+    const documento = porTipo.get(requerido.id);
+    return documento ? {
+      id: documento.id,
+      type: requerido.id,
+      label: requerido.label,
+      original_name: documento.original_name,
+      content_type: documento.content_type,
+      size_bytes: Number(documento.size_bytes || 0),
+      status: documento.status,
+      status_label: ESTADOS_DOCUMENTO_CARGA[documento.status] || documento.status,
+      review_note: documento.review_note || "",
+      created_at: documento.created_at,
+      updated_at: documento.updated_at,
+    } : {
+      id: "",
+      type: requerido.id,
+      label: requerido.label,
+      original_name: "",
+      content_type: "",
+      size_bytes: 0,
+      status: "missing",
+      status_label: ESTADOS_DOCUMENTO_CARGA.missing,
+      review_note: "",
+      created_at: "",
+      updated_at: "",
+    };
+  });
+}
+
+function resumenDocumentos(documentos) {
+  const aprobados = documentos.filter((item) => item.status === "approved").length;
+  const cargados = documentos.filter((item) => item.status !== "missing").length;
+  const observados = documentos.filter((item) => item.status === "observed").length;
+  return {
+    required: DOCUMENTOS_CARGA_REQUERIDOS.length,
+    uploaded: cargados,
+    approved: aprobados,
+    observed: observados,
+    ready: aprobados === DOCUMENTOS_CARGA_REQUERIDOS.length,
+  };
+}
+
+async function expedienteDocumentalCompleto(env, cargoLinkId) {
+  return resumenDocumentos(await documentosCarga(env, cargoLinkId)).ready;
+}
+
+function nombreArchivoSeguro(valor) {
+  const limpio = String(valor || "documento").replace(/[^a-zA-Z0-9._-]/g, "-").replace(/-+/g, "-");
+  return limpio.slice(-120) || "documento";
+}
+
+async function subirDocumentoCarga(request, env) {
+  const sesion = await exigirSesionCliente(request, env);
+  if (!sesion) return respuestaJson({ ok: false, message: "Inicia sesión como Customer User." }, 401);
+  if (!env.DOCUMENTS) return respuestaJson({ ok: false, message: "El almacenamiento documental todavía no está disponible." }, 503);
+  let formulario;
+  try { formulario = await request.formData(); }
+  catch (_) { return respuestaJson({ ok: false, message: "No fue posible leer el archivo seleccionado." }, 400); }
+  const cargoLinkId = textoSeguro(formulario.get("cargoId"), 40);
+  const tipo = textoSeguro(formulario.get("documentType"), 40);
+  const archivo = formulario.get("file");
+  if (!TIPOS_DOCUMENTO_CARGA.has(tipo)) return respuestaJson({ ok: false, message: "Selecciona un documento requerido." }, 400);
+  if (!archivo || typeof archivo.arrayBuffer !== "function" || !archivo.name) {
+    return respuestaJson({ ok: false, message: "Selecciona un archivo PDF, JPG o PNG." }, 400);
+  }
+  const permitidos = new Set(["application/pdf", "image/jpeg", "image/png"]);
+  if (!permitidos.has(archivo.type) || archivo.size < 1 || archivo.size > 8 * 1024 * 1024) {
+    return respuestaJson({ ok: false, message: "El archivo debe ser PDF, JPG o PNG y no superar 8 MB." }, 400);
+  }
+  const carga = await env.DB.prepare(`SELECT id FROM customer_cargo_links
+    WHERE id = ? AND user_id = ? LIMIT 1`).bind(cargoLinkId, sesion.id).first();
+  if (!carga) return respuestaJson({ ok: false, message: "La carga seleccionada no pertenece a tu cuenta." }, 404);
+
+  const anterior = await env.DB.prepare(`SELECT id, object_key FROM cargo_documents
+    WHERE cargo_link_id = ? AND document_type = ? LIMIT 1`).bind(cargoLinkId, tipo).first();
+  const ahora = new Date().toISOString();
+  const id = anterior?.id || `GFD-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+  const nombre = nombreArchivoSeguro(archivo.name);
+  const clave = `cargo/${sesion.id}/${cargoLinkId}/${tipo}/${crypto.randomUUID()}-${nombre}`;
+  await env.DOCUMENTS.put(clave, await archivo.arrayBuffer(), {
+    httpMetadata: { contentType: archivo.type },
+    customMetadata: { cargoLinkId, customerUserId: sesion.id, documentType: tipo },
+  });
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO cargo_documents
+        (id, cargo_link_id, customer_user_id, document_type, original_name, content_type,
+         object_key, size_bytes, status, review_note, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'uploaded', '', ?, ?)
+        ON CONFLICT(cargo_link_id, document_type) DO UPDATE SET
+          original_name = excluded.original_name, content_type = excluded.content_type,
+          object_key = excluded.object_key, size_bytes = excluded.size_bytes,
+          status = 'uploaded', review_note = '', updated_at = excluded.updated_at`)
+        .bind(id, cargoLinkId, sesion.id, tipo, nombre, archivo.type, clave, archivo.size, ahora, ahora),
+      env.DB.prepare(`UPDATE customer_cargo_links SET status = 'pending',
+        current_location = 'Expediente documental en revisión', updated_at = ? WHERE id = ?`)
+        .bind(ahora, cargoLinkId),
+      env.DB.prepare(`INSERT INTO cargo_events
+        (id, cargo_link_id, status, title, detail, source, event_at)
+        VALUES (?, ?, 'pending', 'Documento cargado', ?, 'Customer User', ?)`)
+        .bind(`GFE-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, cargoLinkId,
+          `${TIPOS_DOCUMENTO_CARGA.get(tipo)} cargado para revisión.`, ahora),
+    ]);
+  } catch (error) {
+    await env.DOCUMENTS.delete(clave);
+    throw error;
+  }
+  if (anterior?.object_key && anterior.object_key !== clave) await env.DOCUMENTS.delete(anterior.object_key);
+  return respuestaJson({ ok: true, message: `${TIPOS_DOCUMENTO_CARGA.get(tipo)} cargado. La terminal debe revisarlo antes de habilitar el QR.` }, 201);
+}
+
+async function abrirDocumentoCarga(request, env, url, rol) {
+  const sesion = rol === "terminal" ? await exigirSesionTerminal(request, env) : await exigirSesionCliente(request, env);
+  if (!sesion) return respuestaJson({ ok: false, message: "No tienes autorización para abrir este documento." }, 403);
+  if (!env.DOCUMENTS) return respuestaJson({ ok: false, message: "El almacenamiento documental no está disponible." }, 503);
+  const id = textoSeguro(url.searchParams.get("id"), 50);
+  const documento = await env.DB.prepare(`SELECT id, customer_user_id, original_name, content_type, object_key
+    FROM cargo_documents WHERE id = ? LIMIT 1`).bind(id).first();
+  if (!documento || (rol === "customer" && documento.customer_user_id !== sesion.id)) {
+    return respuestaJson({ ok: false, message: "Documento no encontrado." }, 404);
+  }
+  const objeto = await env.DOCUMENTS.get(documento.object_key);
+  if (!objeto) return respuestaJson({ ok: false, message: "El archivo ya no está disponible." }, 404);
+  const nombre = nombreArchivoSeguro(documento.original_name);
+  return new Response(objeto.body, { headers: {
+    "content-type": documento.content_type || "application/octet-stream",
+    "content-disposition": `inline; filename="${nombre}"`,
+    "x-gateflow-file-name": encodeURIComponent(nombre),
+    "cache-control": "private, no-store, max-age=0",
+    "x-content-type-options": "nosniff",
+  } });
+}
+
+async function revisarDocumentoCarga(request, env) {
+  const sesion = await exigirSesionTerminal(request, env);
+  if (!sesion) return respuestaJson({ ok: false, message: "Se requiere acceso autorizado de Terminal User." }, 403);
+  const datos = await leerJson(request);
+  if (!datos) return respuestaJson({ ok: false, message: "Solicitud inválida." }, 400);
+  const id = textoSeguro(datos.id, 50);
+  const estado = textoSeguro(datos.status, 20);
+  const nota = textoSeguro(datos.note, 220);
+  if (!new Set(["approved", "observed"]).has(estado)) {
+    return respuestaJson({ ok: false, message: "Selecciona Aprobado o Requiere corrección." }, 400);
+  }
+  const documento = await env.DB.prepare(`SELECT id, cargo_link_id, document_type
+    FROM cargo_documents WHERE id = ? LIMIT 1`).bind(id).first();
+  if (!documento) return respuestaJson({ ok: false, message: "El documento solicitado no existe." }, 404);
+  const ahora = new Date().toISOString();
+  await env.DB.prepare(`UPDATE cargo_documents SET status = ?, review_note = ?, updated_at = ? WHERE id = ?`)
+    .bind(estado, nota, ahora, id).run();
+  const documentos = await documentosCarga(env, documento.cargo_link_id);
+  const resumen = resumenDocumentos(documentos);
+  const estadoCarga = resumen.ready ? "ready" : estado === "observed" ? "observed" : "pending";
+  const ubicacion = resumen.ready ? "Expediente aprobado · carga lista para coordinar" :
+    estado === "observed" ? "Corrección documental requerida" : "Expediente documental en revisión";
+  const titulo = resumen.ready ? "Expediente documental aprobado" :
+    estado === "observed" ? "Documento observado" : "Documento aprobado";
+  const detalle = resumen.ready ? "Los tres documentos requeridos están aprobados. GateFlow ya permite solicitar la operación y generar el pase QR." :
+    nota || `${TIPOS_DOCUMENTO_CARGA.get(documento.document_type)} actualizado: ${ESTADOS_DOCUMENTO_CARGA[estado]}.`;
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE customer_cargo_links SET status = ?, current_location = ?, updated_at = ? WHERE id = ?`)
+      .bind(estadoCarga, ubicacion, ahora, documento.cargo_link_id),
+    env.DB.prepare(`INSERT INTO cargo_events
+      (id, cargo_link_id, status, title, detail, source, event_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(`GFE-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, documento.cargo_link_id,
+        estadoCarga, titulo, detalle, sesion.email, ahora),
+  ]);
+  return respuestaJson({ ok: true, message: resumen.ready ? "Expediente completo. La carga ya puede generar una operación y su QR." : `${TIPOS_DOCUMENTO_CARGA.get(documento.document_type)}: ${ESTADOS_DOCUMENTO_CARGA[estado]}.` });
+}
+
 async function listarCargasCliente(request, env) {
   const sesion = await exigirSesionCliente(request, env);
   if (!sesion) return respuestaJson({ ok: false, message: "Inicia sesión como Customer User." }, 401);
@@ -870,6 +1089,8 @@ async function listarCargasCliente(request, env) {
     const eventos = await env.DB.prepare(`SELECT id, status, title, detail, source, event_at
       FROM cargo_events WHERE cargo_link_id = ? ORDER BY event_at ASC, id ASC LIMIT 50`)
       .bind(item.id).all();
+    const documentos = await documentosCarga(env, item.id);
+    const documentosResumen = resumenDocumentos(documentos);
     const estado = ESTADOS_CARGA[item.status] || ESTADOS_CARGA.pending;
     cargas.push({
       id: item.id,
@@ -883,6 +1104,8 @@ async function listarCargasCliente(request, env) {
       eta: item.eta || "",
       created_at: item.created_at,
       updated_at: item.updated_at,
+      documents: documentos,
+      documents_summary: documentosResumen,
       events: eventos.results || [],
     });
   }
@@ -957,10 +1180,17 @@ async function listarCargasTerminal(request, env) {
     FROM customer_cargo_links c JOIN users u ON u.id = c.user_id
     ORDER BY CASE c.status WHEN 'pending' THEN 0 WHEN 'observed' THEN 1 ELSE 2 END, c.updated_at DESC
     LIMIT 150`).all();
-  return respuestaJson({ ok: true, cargo: (resultado.results || []).map((item) => ({
-    ...item,
-    status_label: (ESTADOS_CARGA[item.status] || ESTADOS_CARGA.pending).label,
-  })) });
+  const cargas = [];
+  for (const item of resultado.results || []) {
+    const documentos = await documentosCarga(env, item.id);
+    cargas.push({
+      ...item,
+      status_label: (ESTADOS_CARGA[item.status] || ESTADOS_CARGA.pending).label,
+      documents: documentos,
+      documents_summary: resumenDocumentos(documentos),
+    });
+  }
+  return respuestaJson({ ok: true, cargo: cargas });
 }
 
 async function actualizarCargaTerminal(request, env) {
@@ -1208,12 +1438,14 @@ async function eventosOperacion(env, id) {
 async function operacionParaCliente(env, item, incluirEventos = true, incluirActor = false) {
   const estado = ESTADOS_OPERACION[item.status] || ESTADOS_OPERACION.requested;
   const eventos = incluirEventos ? await eventosOperacion(env, item.id) : [];
+  const documentosListos = await expedienteDocumentalCompleto(env, item.cargo_link_id);
   return {
     ...item,
     status_label: estado.label,
     qr_status: estado.qr,
     instruction: estado.instruction,
-    qr_token: await tokenPaseOperacion(env, item.id),
+    documents_ready: documentosListos,
+    qr_token: documentosListos ? await tokenPaseOperacion(env, item.id) : "",
     events: incluirActor ? eventos : eventos.map(({ actor, ...evento }) => ({ ...evento, actor: "GateFlow" })),
   };
 }
@@ -1358,6 +1590,10 @@ async function actualizarOperacionTerminal(request, env) {
   if (!TRANSICIONES_OPERACION[actual.status]?.has(nuevoEstado)) {
     return respuestaJson({ ok: false, message: `No se puede pasar de ${ESTADOS_OPERACION[actual.status]?.label || actual.status} a ${estado.label}.` }, 409);
   }
+  if (["approved", "queued", "called", "authorized"].includes(nuevoEstado)
+    && !(await expedienteDocumentalCompleto(env, actual.cargo_link_id))) {
+    return respuestaJson({ ok: false, message: "El Customer User debe cargar los tres documentos y la terminal debe aprobarlos antes de activar la cita, la fila o el QR." }, 409);
+  }
 
   const transportista = textoSeguro(datos.carrierName, 90);
   const responsableTransporte = textoSeguro(datos.driverName, 90);
@@ -1424,7 +1660,7 @@ async function consultaPublicaPase(url, env) {
   const operacion = await env.DB.prepare(`SELECT o.id, o.operation_type, o.requested_date, o.time_slot,
       o.status, o.carrier_name, o.driver_name, o.vehicle_plate, o.queue_position, o.gate_lane,
       o.qr_public_id, o.authorized_at, o.expires_at, o.updated_at,
-      u.name AS customer_name, c.container_number
+      u.name AS customer_name, c.id AS cargo_link_id, c.container_number
     FROM gateflow_operations o
     JOIN users u ON u.id = o.customer_user_id
     JOIN customer_cargo_links c ON c.id = o.cargo_link_id
@@ -1432,6 +1668,9 @@ async function consultaPublicaPase(url, env) {
     .bind(idPublico).first();
   if (!operacion || !comparacionConstante(token, await tokenPaseOperacion(env, operacion.id))) {
     return respuestaJson({ ok: false, message: "El pase no existe o su firma no es válida." }, 404);
+  }
+  if (!(await expedienteDocumentalCompleto(env, operacion.cargo_link_id))) {
+    return respuestaJson({ ok: false, message: "El pase está bloqueado hasta que el expediente documental del cliente esté completo y aprobado." }, 409);
   }
   let estadoClave = operacion.status;
   if (estadoClave === "authorized" && operacion.expires_at && Date.parse(operacion.expires_at) < Date.now()) estadoClave = "cancelled";
@@ -1464,7 +1703,7 @@ async function registrarTransportistaPase(request, env) {
   if (!datos) return respuestaJson({ ok: false, message: "Solicitud inválida." }, 400);
   const idPublico = textoSeguro(datos.id, 40).toUpperCase();
   const token = textoSeguro(datos.token, 80);
-  const operacion = await env.DB.prepare(`SELECT id, status FROM gateflow_operations
+  const operacion = await env.DB.prepare(`SELECT id, cargo_link_id, status FROM gateflow_operations
     WHERE qr_public_id = ? LIMIT 1`).bind(idPublico).first();
   if (!operacion || !comparacionConstante(token, await tokenPaseOperacion(env, operacion.id))) {
     return respuestaJson({ ok: false, message: "El enlace de registro no es válido." }, 404);
@@ -1472,12 +1711,15 @@ async function registrarTransportistaPase(request, env) {
   if (["completed", "cancelled"].includes(operacion.status)) {
     return respuestaJson({ ok: false, message: "Esta operación ya no admite cambios de transportista." }, 409);
   }
-  const transportista = textoSeguro(datos.carrierName, 90);
   const responsableTransporte = textoSeguro(datos.driverName, 90);
   const telefono = textoSeguro(datos.driverPhone, 24).replace(/[^0-9+]/g, "");
   const placa = referenciaCarga(datos.vehiclePlate, 14);
-  if (!datos.consent || transportista.length < 2 || responsableTransporte.length < 3 || telefono.length < 8 || placa.length < 4) {
-    return respuestaJson({ ok: false, message: "Completa empresa transportista, responsable, WhatsApp, placa y consentimiento." }, 400);
+  const transportista = textoSeguro(datos.carrierName, 90) || responsableTransporte || "Transportista independiente";
+  if (!(await expedienteDocumentalCompleto(env, operacion.cargo_link_id))) {
+    return respuestaJson({ ok: false, message: "El cliente todavía no tiene el expediente completo y aprobado." }, 409);
+  }
+  if (!datos.consent || responsableTransporte.length < 3 || telefono.length < 8 || placa.length < 4) {
+    return respuestaJson({ ok: false, message: "Completa nombre del transportista, WhatsApp, placa y consentimiento." }, 400);
   }
   const ahora = new Date().toISOString();
   const eventoId = `GFOE-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
@@ -1531,6 +1773,9 @@ async function crearSolicitudCliente(request, env) {
     .bind(sesion.id, contenedor, referencia.replace(/\s+/g, "")).first();
   if (!cargaVinculada || !new Set(["verified", "customs", "ready", "scheduled"]).has(cargaVinculada.status)) {
     return respuestaJson({ ok: false, message: "Primero vincula la carga y espera la validación de la terminal antes de solicitar el movimiento." }, 409);
+  }
+  if (!(await expedienteDocumentalCompleto(env, cargaVinculada.id))) {
+    return respuestaJson({ ok: false, message: "Completa el expediente documental y espera la aprobación de la terminal. El QR solo se genera cuando los tres documentos están aprobados." }, 409);
   }
 
   const operacionActiva = await env.DB.prepare(`SELECT id FROM gateflow_operations
@@ -1610,12 +1855,16 @@ export default {
       if (ruta === "/api/terminal/authorizations" && request.method === "POST") return gestionarAutorizacionTerminal(request, env);
       if (ruta === "/api/terminal/cargo-links" && request.method === "GET") return listarCargasTerminal(request, env);
       if (ruta === "/api/terminal/cargo-links" && request.method === "POST") return actualizarCargaTerminal(request, env);
+      if (ruta === "/api/terminal/cargo-documents" && request.method === "POST") return revisarDocumentoCarga(request, env);
+      if (ruta === "/api/terminal/cargo-documents/file" && request.method === "GET") return abrirDocumentoCarga(request, env, url, "terminal");
       if (ruta === "/api/terminal/operations" && request.method === "GET") return listarOperacionesTerminal(request, env);
       if (ruta === "/api/terminal/operations" && request.method === "POST") return actualizarOperacionTerminal(request, env);
       if (ruta === "/api/terminal/registries" && request.method === "GET") return listarRegistrosTerminal(request, env);
       if (ruta === "/api/terminal/integrations" && request.method === "GET") return estadoIntegracionesTerminal(request, env);
       if (ruta === "/api/customer/cargo-links" && request.method === "GET") return listarCargasCliente(request, env);
       if (ruta === "/api/customer/cargo-links" && request.method === "POST") return vincularCargaCliente(request, env);
+      if (ruta === "/api/customer/cargo-documents" && request.method === "POST") return subirDocumentoCarga(request, env);
+      if (ruta === "/api/customer/cargo-documents/file" && request.method === "GET") return abrirDocumentoCarga(request, env, url, "customer");
       if (ruta === "/api/customer/requests" && request.method === "GET") return listarSolicitudesCliente(request, env);
       if (ruta === "/api/customer/requests" && request.method === "POST") return crearSolicitudCliente(request, env);
       if (ruta === "/api/customer/operations" && request.method === "GET") return listarOperacionesCliente(request, env);

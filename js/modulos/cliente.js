@@ -4,6 +4,29 @@
 
 const CLIENTE_SOLICITUD_ACTIVA = "gateflow_solicitud_activa_v1";
 const CLIENTE_ESTADOS_GESTIONABLES = new Set(["verified", "customs", "ready", "scheduled"]);
+const CLIENTE_DOCUMENTOS = [
+  ["bill_of_lading", "Documento de transporte (BL)"],
+  ["carrier_release", "Liberación de naviera / orden de retiro"],
+  ["customs_clearance", "Autorización o levante aduanero"],
+];
+
+function tamanoDocumentoCliente(bytes) {
+  const valor = Number(bytes || 0);
+  if (valor < 1024) return `${valor} B`;
+  if (valor < 1024 * 1024) return `${(valor / 1024).toFixed(1)} KB`;
+  return `${(valor / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function abrirDocumentoProtegido(ruta) {
+  const archivo = await GateFlowAcceso.archivo(ruta);
+  const url = URL.createObjectURL(archivo.blob);
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.target = "_blank";
+  enlace.rel = "noopener";
+  enlace.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 function fechaCliente(valor, incluirHora = false) {
   if (!valor) return "Sin fecha informada";
@@ -51,20 +74,21 @@ async function renderCustomerUser(contenedor, estado) {
     <nav class="cliente-subnav" aria-label="Áreas de Customer User">
       <button type="button" class="activo" data-cliente-vista="seguimiento">Mis cargas</button>
       <button type="button" data-cliente-vista="vincular">Vincular carga</button>
+      <button type="button" data-cliente-vista="documentos">Documentos</button>
       <button type="button" data-cliente-vista="gestiones">Gestiones y citas</button>
     </nav>
 
     <section class="cliente-resumen" aria-label="Resumen de mi cuenta">
       <article><span>Cargas vinculadas</span><strong data-cliente-cargas>—</strong><small>Asociadas a esta cuenta</small></article>
-      <article><span>En validación</span><strong data-cliente-validacion>—</strong><small>Revisión de titularidad</small></article>
-      <article><span>Disponibles</span><strong data-cliente-disponibles>—</strong><small>Listas para coordinar retiro</small></article>
+      <article><span>Expedientes pendientes</span><strong data-cliente-validacion>—</strong><small>Falta carga o aprobación documental</small></article>
+      <article><span>Expedientes listos</span><strong data-cliente-disponibles>—</strong><small>Los tres documentos aprobados</small></article>
       <article><span>Gestiones</span><strong data-cliente-total>—</strong><small data-cliente-pendientes>Solicitudes guardadas</small></article>
     </section>
 
     <section class="cliente-vista" data-cliente-contenido></section>
 
     <section class="cliente-acciones">
-      <a href="#pase"><span>Acceso expedito</span><strong>Completar Pase QR</strong><small>Continúa cuando la carga y la cita estén autorizadas.</small><b>Preparar pase →</b></a>
+      <a href="#cliente" data-cliente-abrir-documentos><span>Expediente digital</span><strong>Completar documentos</strong><small>El QR se habilita después de que la terminal aprueba el expediente del cliente.</small><b>Abrir documentos →</b></a>
       <a href="#mapa"><span>Antes de salir</span><strong>Consultar acceso a Balboa</strong><small>Revisa el mapa, las vías próximas y el estado general del acceso.</small><b>Abrir mapa →</b></a>
       <a href="#inicio"><span>GateFlow</span><strong>Volver al centro de servicio</strong><small>Consulta cómo se conectan buque, flujo, garita y terminal.</small><b>Ir al inicio →</b></a>
     </section>
@@ -73,8 +97,8 @@ async function renderCustomerUser(contenedor, estado) {
   const panel = contenedor.querySelector("[data-cliente-contenido]");
 
   const pintarResumen = () => {
-    const pendientes = cargas.filter((item) => item.status === "pending").length;
-    const disponibles = cargas.filter((item) => item.status === "ready").length;
+    const pendientes = cargas.filter((item) => !item.documents_summary?.ready).length;
+    const disponibles = cargas.filter((item) => item.documents_summary?.ready).length;
     const solicitudesPendientes = operaciones.filter((item) => ["requested", "observed"].includes(item.status)).length;
     contenedor.querySelector("[data-cliente-cargas]").textContent = cargas.length;
     contenedor.querySelector("[data-cliente-validacion]").textContent = pendientes;
@@ -102,6 +126,10 @@ async function renderCustomerUser(contenedor, estado) {
               <div><span>Ubicación / etapa</span><strong>${GateFlowAcceso.escapar(carga.current_location)}</strong></div>
               <div><span>Fecha estimada</span><strong>${GateFlowAcceso.escapar(carga.eta || "Pendiente de terminal")}</strong></div>
             </div>
+            <div class="cliente-documentos-resumen ${carga.documents_summary?.ready ? "listo" : carga.documents_summary?.observed ? "observado" : "pendiente"}">
+              <div><span>EXPEDIENTE DOCUMENTAL</span><strong>${carga.documents_summary?.approved || 0} de ${carga.documents_summary?.required || 3} aprobados</strong><small>${carga.documents_summary?.ready ? "QR habilitado para la siguiente gestión" : carga.documents_summary?.observed ? "Hay documentos que requieren corrección" : "Completa y envía los documentos del cliente"}</small></div>
+              <button type="button" data-ir-documentos="${GateFlowAcceso.escapar(carga.id)}">${carga.documents_summary?.ready ? "Ver expediente" : "Completar documentos"} →</button>
+            </div>
             <div class="cliente-linea-tiempo">
               ${(carga.events || []).map((evento, indice) => `
                 <div class="cliente-evento ${indice === carga.events.length - 1 ? "actual" : ""}">
@@ -109,11 +137,12 @@ async function renderCustomerUser(contenedor, estado) {
                   <div><span>${GateFlowAcceso.escapar(fechaCliente(evento.event_at, true))}</span><strong>${GateFlowAcceso.escapar(evento.title)}</strong><p>${GateFlowAcceso.escapar(evento.detail)}</p></div>
                 </div>`).join("")}
             </div>
-            ${CLIENTE_ESTADOS_GESTIONABLES.has(carga.status) ? `<button type="button" class="cliente-carga-accion" data-ir-gestiones="${GateFlowAcceso.escapar(carga.id)}">Coordinar movimiento →</button>` : ""}
+            ${CLIENTE_ESTADOS_GESTIONABLES.has(carga.status) && carga.documents_summary?.ready ? `<button type="button" class="cliente-carga-accion" data-ir-gestiones="${GateFlowAcceso.escapar(carga.id)}">Coordinar movimiento y generar pase →</button>` : ""}
           </article>`).join("") : `
           <div class="cliente-vacio"><strong>Todavía no has vinculado una carga</strong><p>Agrega el contenedor, booking y una segunda referencia. La terminal confirmará la titularidad antes de mostrar detalles.</p><button type="button" class="boton" data-ir-vincular>Vincular mi primera carga</button></div>`}
       </div>`;
     panel.querySelectorAll("[data-ir-vincular]").forEach((boton) => boton.addEventListener("click", () => cambiarVista("vincular")));
+    panel.querySelectorAll("[data-ir-documentos]").forEach((boton) => boton.addEventListener("click", () => cambiarVista("documentos", boton.dataset.irDocumentos)));
     panel.querySelectorAll("[data-ir-gestiones]").forEach((boton) => boton.addEventListener("click", () => cambiarVista("gestiones", boton.dataset.irGestiones)));
   };
 
@@ -179,12 +208,81 @@ async function renderCustomerUser(contenedor, estado) {
     });
   };
 
-  const renderGestiones = (cargaPreferida = "") => {
-    const elegibles = cargas.filter((carga) => CLIENTE_ESTADOS_GESTIONABLES.has(carga.status));
+  const renderDocumentos = (cargaPreferida = "") => {
     panel.innerHTML = `
       <section class="cliente-seccion-cabecera">
-        <div><span class="seccion-etiqueta">GESTIÓN DE MOVIMIENTO</span><h3>Coordinar cita y operación</h3><p>Solo una carga validada por la terminal puede generar una solicitud de movimiento.</p></div>
-        <span class="cliente-seguro">Cuenta y carga verificadas</span>
+        <div><span class="seccion-etiqueta">RESPONSABILIDAD DEL CUSTOMER USER</span><h3>Expediente documental de la carga</h3><p>El cliente carga y mantiene la documentación. El transportista no repite este papeleo: solo recibe el pase cuando el expediente está completo y aprobado.</p></div>
+        <span class="cliente-seguro">3 documentos · máximo 8 MB cada uno</span>
+      </section>
+      <div class="cliente-documentos-lista">
+        ${cargas.length ? cargas.map((carga) => `
+          <article class="cliente-documentos-carga ${carga.id === cargaPreferida ? "destacado" : ""}">
+            <header>
+              <div><span>${GateFlowAcceso.escapar(carga.id)}</span><h4>${GateFlowAcceso.escapar(carga.container_number)}</h4><small>Booking ${GateFlowAcceso.escapar(carga.booking_reference)}</small></div>
+              <b class="${carga.documents_summary?.ready ? "listo" : "pendiente"}">${carga.documents_summary?.ready ? "Expediente aprobado" : `${carga.documents_summary?.approved || 0}/3 aprobados`}</b>
+            </header>
+            <div class="cliente-documentos-checklist">
+              ${(carga.documents || []).map((documento) => `
+                <section class="cliente-documento estado-${GateFlowAcceso.escapar(documento.status)}">
+                  <i aria-hidden="true"></i>
+                  <div><strong>${GateFlowAcceso.escapar(documento.label)}</strong><span>${GateFlowAcceso.escapar(documento.status_label)}</span>
+                    ${documento.original_name ? `<small>${GateFlowAcceso.escapar(documento.original_name)} · ${tamanoDocumentoCliente(documento.size_bytes)}</small>` : `<small>PDF, JPG o PNG</small>`}
+                    ${documento.review_note ? `<p>${GateFlowAcceso.escapar(documento.review_note)}</p>` : ""}
+                  </div>
+                  ${documento.id ? `<button type="button" data-cliente-abrir-documento="${GateFlowAcceso.escapar(documento.id)}">Ver</button>` : ""}
+                </section>`).join("")}
+            </div>
+            <form class="cliente-documento-form" data-cliente-documento-form>
+              <input type="hidden" name="cargoId" value="${GateFlowAcceso.escapar(carga.id)}">
+              <label>Documento
+                <select name="documentType" required>${CLIENTE_DOCUMENTOS.map(([id, etiqueta]) => `<option value="${id}">${etiqueta}</option>`).join("")}</select>
+              </label>
+              <label>Archivo<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></label>
+              <button class="boton" type="submit">Cargar o reemplazar</button>
+              <p data-cliente-documento-mensaje aria-live="polite"></p>
+            </form>
+          </article>`).join("") : `
+          <div class="cliente-vacio"><strong>Primero vincula una carga</strong><p>Después podrás cargar el expediente documental correspondiente al contenedor.</p><button type="button" class="boton" data-ir-vincular>Vincular carga</button></div>`}
+      </div>
+      <p class="cliente-referencia">GateFlow no considera un archivo “aprobado” solo por haber sido cargado. Terminal User debe revisarlo; únicamente los tres estados aprobados habilitan la solicitud y la generación del QR.</p>`;
+
+    panel.querySelectorAll("[data-ir-vincular]").forEach((boton) => boton.addEventListener("click", () => cambiarVista("vincular")));
+    panel.querySelectorAll("[data-cliente-abrir-documento]").forEach((boton) => boton.addEventListener("click", async () => {
+      boton.disabled = true;
+      try { await abrirDocumentoProtegido(`/api/customer/cargo-documents/file?id=${encodeURIComponent(boton.dataset.clienteAbrirDocumento)}`); }
+      catch (error) { window.alert(error.message); }
+      finally { boton.disabled = false; }
+    }));
+    panel.querySelectorAll("[data-cliente-documento-form]").forEach((formulario) => formulario.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      const datos = new FormData(evento.currentTarget);
+      const boton = evento.currentTarget.querySelector("button[type='submit']");
+      const mensaje = evento.currentTarget.querySelector("[data-cliente-documento-mensaje]");
+      boton.disabled = true;
+      boton.textContent = "Cargando documento…";
+      mensaje.textContent = "El archivo se está guardando de forma protegida.";
+      mensaje.className = "";
+      try {
+        const respuesta = await GateFlowAcceso.api("/api/customer/cargo-documents", { formData: datos });
+        mensaje.textContent = respuesta.message;
+        mensaje.className = "ok";
+        await cargarDatos();
+        renderDocumentos(String(datos.get("cargoId") || ""));
+      } catch (error) {
+        mensaje.textContent = error.message;
+        mensaje.className = "error";
+        boton.disabled = false;
+        boton.textContent = "Cargar o reemplazar";
+      }
+    }));
+  };
+
+  const renderGestiones = (cargaPreferida = "") => {
+    const elegibles = cargas.filter((carga) => CLIENTE_ESTADOS_GESTIONABLES.has(carga.status) && carga.documents_summary?.ready);
+    panel.innerHTML = `
+      <section class="cliente-seccion-cabecera">
+        <div><span class="seccion-etiqueta">GESTIÓN DE MOVIMIENTO</span><h3>Coordinar cita y generar el pase</h3><p>Solo una carga con los tres documentos aprobados puede crear una operación y su QR.</p></div>
+        <span class="cliente-seguro">Cuenta y expediente verificados</span>
       </section>
       <section class="cliente-paneles cliente-gestiones-grid">
         <article class="cliente-formulario-panel">
@@ -214,7 +312,7 @@ async function renderCustomerUser(contenedor, estado) {
               <button class="boton cliente-enviar" type="submit">Enviar solicitud</button>
             </form>
             <p class="cliente-mensaje" data-cliente-mensaje aria-live="polite"></p>` : `
-            <div class="cliente-vacio"><strong>No hay cargas habilitadas</strong><p>Vincula una carga y espera que la terminal valide la titularidad antes de solicitar una cita.</p><button type="button" class="boton" data-ir-vincular>Vincular carga</button></div>`}
+            <div class="cliente-vacio"><strong>No hay cargas habilitadas</strong><p>Vincula la carga, completa los tres documentos y espera su aprobación antes de solicitar una cita.</p><button type="button" class="boton" data-ir-documentos>Revisar documentos</button></div>`}
         </article>
         <article class="cliente-solicitudes-panel">
           <div class="cliente-panel-cabecera"><div><span class="seccion-etiqueta">EXPEDIENTE ÚNICO</span><h3>Mis operaciones y pases</h3></div></div>
@@ -223,7 +321,7 @@ async function renderCustomerUser(contenedor, estado) {
               <article class="cliente-solicitud cliente-operacion estado-${GateFlowAcceso.escapar(item.qr_status)}">
                 <div><strong>${GateFlowAcceso.escapar(item.id)}</strong><span>${GateFlowAcceso.escapar(item.status_label)}</span></div>
                 <p>${GateFlowAcceso.escapar(item.operation_type)} · ${GateFlowAcceso.escapar(item.container_number)}</p>
-                <small>${GateFlowAcceso.escapar(item.requested_date)} · ${GateFlowAcceso.escapar(item.time_slot)} · Pase ${GateFlowAcceso.escapar(item.qr_public_id)}</small>
+                <small>${GateFlowAcceso.escapar(item.requested_date)} · ${GateFlowAcceso.escapar(item.time_slot)}${item.documents_ready ? ` · Pase ${GateFlowAcceso.escapar(item.qr_public_id)}` : " · QR bloqueado"}</small>
                 <div class="cliente-operacion-estado"><i></i><b>${GateFlowAcceso.escapar(item.instruction)}</b></div>
                 ${item.queue_position > 0 ? `<em>${GateFlowAcceso.escapar(item.queue_position)} camiones por delante</em>` : ""}
                 ${item.gate_lane ? `<em>Carril asignado: ${GateFlowAcceso.escapar(item.gate_lane)}</em>` : ""}
@@ -236,14 +334,15 @@ async function renderCustomerUser(contenedor, estado) {
                     <div><small>Vehículo</small><strong>Placa ${GateFlowAcceso.escapar(item.vehicle_plate || "pendiente")}</strong></div>` : `
                     <p>El transportista aún no ha completado su registro en el pase firmado.</p>`}
                 </section>
-                <div class="cliente-operacion-qr" data-operacion-qr="${GateFlowAcceso.escapar(item.id)}"></div>
-                <button type="button" data-cliente-continuar="${GateFlowAcceso.escapar(item.id)}">Abrir pase y trazabilidad →</button>
+                ${item.documents_ready ? `<div class="cliente-operacion-qr" data-operacion-qr="${GateFlowAcceso.escapar(item.id)}"></div>
+                <button type="button" data-cliente-continuar="${GateFlowAcceso.escapar(item.id)}">Abrir pase y trazabilidad →</button>` : `<div class="cliente-qr-bloqueado"><strong>QR bloqueado</strong><span>Completa y aprueba el expediente documental.</span></div>`}
               </article>`).join("") : `<div class="cliente-vacio"><strong>Sin gestiones creadas</strong><p>Las solicitudes de cita y movimiento aparecerán aquí.</p></div>`}
           </div>
         </article>
       </section>`;
 
     panel.querySelectorAll("[data-ir-vincular]").forEach((boton) => boton.addEventListener("click", () => cambiarVista("vincular")));
+    panel.querySelectorAll("[data-ir-documentos]").forEach((boton) => boton.addEventListener("click", () => cambiarVista("documentos")));
     panel.querySelectorAll("[data-cliente-continuar]").forEach((boton) => boton.addEventListener("click", () => {
       const operacion = operaciones.find((item) => item.id === boton.dataset.clienteContinuar);
       if (!operacion) return;
@@ -252,7 +351,7 @@ async function renderCustomerUser(contenedor, estado) {
     }));
     panel.querySelectorAll("[data-operacion-qr]").forEach((caja) => {
       const operacion = operaciones.find((item) => item.id === caja.dataset.operacionQr);
-      if (!operacion || typeof qrcode !== "function") return;
+      if (!operacion || !operacion.documents_ready || !operacion.qr_token || typeof qrcode !== "function") return;
       const enlace = `${location.origin}${location.pathname}?pass=${encodeURIComponent(operacion.qr_public_id)}&token=${encodeURIComponent(operacion.qr_token)}#pase`;
       const qr = qrcode(0, "M");
       qr.addData(enlace);
@@ -277,7 +376,7 @@ async function renderCustomerUser(contenedor, estado) {
           preferredDate: String(datos.get("fecha")),
           timeSlot: String(datos.get("franja")),
         } });
-        mensaje.textContent = `${respuesta.message} Puedes continuar al expediente y Pase QR.`;
+        mensaje.textContent = `${respuesta.message} El pase quedó generado para registrar al transportista.`;
         mensaje.className = "cliente-mensaje ok";
         await cargarDatos();
         renderGestiones(carga.id);
@@ -298,6 +397,7 @@ async function renderCustomerUser(contenedor, estado) {
       if (activo) boton.setAttribute("aria-current", "page"); else boton.removeAttribute("aria-current");
     });
     if (vista === "vincular") renderVincular();
+    else if (vista === "documentos") renderDocumentos(cargaPreferida);
     else if (vista === "gestiones") renderGestiones(cargaPreferida);
     else renderSeguimiento();
   }
@@ -316,6 +416,10 @@ async function renderCustomerUser(contenedor, estado) {
   contenedor.querySelector("[data-cliente-correo]").textContent = usuario.correo;
   contenedor.querySelector("[data-cliente-salir]").addEventListener("click", () => GateFlowAcceso.cerrarSesion(() => modulo.render(contenedor, estado)));
   contenedor.querySelectorAll("[data-cliente-vista]").forEach((boton) => boton.addEventListener("click", () => cambiarVista(boton.dataset.clienteVista)));
+  contenedor.querySelector("[data-cliente-abrir-documentos]").addEventListener("click", (evento) => {
+    evento.preventDefault();
+    cambiarVista("documentos");
+  });
 
   panel.innerHTML = `<div class="cliente-vacio"><strong>Cargando tus operaciones…</strong><p>GateFlow está consultando tus cargas y gestiones protegidas.</p></div>`;
   try {

@@ -87,7 +87,6 @@ async function renderPasePersistente(contenedor) {
             <div><dt>Contenedor</dt><dd>${GateFlowAcceso.escapar(pase.container_number)}</dd></div>
             <div><dt>Operación</dt><dd>${GateFlowAcceso.escapar(pase.operation_type)}</dd></div>
             <div><dt>Ventana</dt><dd>${GateFlowAcceso.escapar(pase.requested_date)} · ${GateFlowAcceso.escapar(pase.time_slot)}</dd></div>
-            <div><dt>Empresa transportista</dt><dd>${GateFlowAcceso.escapar(pase.carrier_name || "Pendiente")}</dd></div>
             <div><dt>Transportista / placa</dt><dd>${GateFlowAcceso.escapar(pase.driver_name || "Pendiente")} · ${GateFlowAcceso.escapar(pase.vehicle_plate || "Pendiente")}</dd></div>
             <div><dt>Fila virtual</dt><dd>${GateFlowAcceso.escapar(pase.queue_position)} camiones por delante</dd></div>
             <div><dt>Carril</dt><dd>${GateFlowAcceso.escapar(pase.gate_lane || "Pendiente")}</dd></div>
@@ -95,8 +94,7 @@ async function renderPasePersistente(contenedor) {
           </dl>
           ${!pase.driver_name || !pase.vehicle_plate ? `
             <form class="pase-persistente-registro" data-pase-registro>
-              <div><span class="seccion-etiqueta">REGISTRO DEL TRANSPORTISTA</span><strong>Asocia el responsable y el vehículo al expediente</strong></div>
-              <label>Empresa transportista<input name="empresa" required maxlength="90" placeholder="Transportes del Istmo"></label>
+              <div><span class="seccion-etiqueta">REGISTRO MÍNIMO DEL TRANSPORTISTA</span><strong>El cliente ya completó los documentos; solo confirma quién realizará el traslado</strong></div>
               <label>Nombre del transportista<input name="conductor" required maxlength="90" placeholder="Nombre completo"></label>
               <label>WhatsApp<input name="telefono" required maxlength="24" placeholder="+507 6000-0000"></label>
               <label>Placa<input name="placa" required maxlength="14" placeholder="AB1234"></label>
@@ -124,7 +122,7 @@ async function renderPasePersistente(contenedor) {
       try {
         const respuestaRegistro = await fetch("/api/public/pass/register", {
           method: "POST", headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ id, token, carrierName: valores.get("empresa"), driverName: valores.get("conductor"),
+          body: JSON.stringify({ id, token, driverName: valores.get("conductor"),
             driverPhone: valores.get("telefono"), vehiclePlate: valores.get("placa"), consent: valores.get("consentimiento") === "on" }),
         });
         const resultado = await respuestaRegistro.json();
@@ -291,29 +289,21 @@ function renderPaseQR(contenedor) {
     }
     s.afiliado = {
       id: idPase("AFI"),
-      empresa: String(formulario.get("empresa")).trim(),
-      identificacion: String(formulario.get("identificacion")).trim(),
       conductor: String(formulario.get("conductor")).trim(),
       placa: String(formulario.get("placa")).trim().toUpperCase(),
       whatsapp,
-      correo: String(formulario.get("correo")).trim(),
       notificaciones: Boolean(formulario.get("notificaciones")),
     };
     estadoPaso(1, true);
-    contenedor.querySelector("#pase-afiliado-resumen").textContent = `${s.afiliado.empresa} · placa ${s.afiliado.placa} · WhatsApp +${s.afiliado.whatsapp}`;
-    contenedor.querySelector("#pase-aviso").textContent = "Registro creado. Ahora completa la operación y la cita.";
+    contenedor.querySelector("#pase-afiliado-resumen").textContent = `${s.afiliado.conductor} · placa ${s.afiliado.placa} · WhatsApp +${s.afiliado.whatsapp}`;
+    contenedor.querySelector("#pase-aviso").textContent = "Registro mínimo completado. Confirma la operación preparada por el cliente.";
     activarPaso(2);
   });
 
   contenedor.querySelector("#pase-expediente").addEventListener("submit", (evento) => {
     evento.preventDefault();
     const formulario = new FormData(evento.currentTarget);
-    const validaciones = ["cita", "naviera", "aduana", "terminal"];
-    const pendientes = validaciones.filter((campo) => !formulario.get(campo));
-    if (pendientes.length) {
-      contenedor.querySelector("#pase-aviso").textContent = `Faltan ${pendientes.length} validaciones para emitir el pase.`;
-      return;
-    }
+    const validaciones = ["customer_documents_approved"];
     s.expediente = {
       id: idPase("EXP"),
       referencia: String(formulario.get("referencia")).trim().toUpperCase(),
@@ -379,8 +369,8 @@ MODULOS.push({
       <div class="pase-nota"><strong>Portal del transportista.</strong> Esta sección contiene únicamente registro, cita, QR y seguimiento. La logística, estadísticas y decisiones operativas están protegidas en Terminal User.</div>
 
       <section class="pase-aporte" aria-label="Recorrido del transportista">
-        <div><span>01</span><strong>Registro único</strong><small>Transportista, vehículo y WhatsApp</small></div>
-        <div><span>02</span><strong>Operación y cita</strong><small>Retiro, documentos y franja</small></div>
+        <div><span>01</span><strong>Registro mínimo</strong><small>Nombre, placa y WhatsApp</small></div>
+        <div><span>02</span><strong>Operación liberada</strong><small>El Customer User completó el expediente</small></div>
         <div><span>03</span><strong>Fila virtual + QR</strong><small>Avisos progresivos hasta ingresar</small></div>
       </section>
 
@@ -395,14 +385,11 @@ MODULOS.push({
         <p id="pase-aviso" class="pase-aviso" aria-live="polite">Completa el registro para explorar el flujo. Los pases oficiales se emiten desde un expediente validado por Terminal User.</p>
 
         <div class="pase-panel" data-pase-panel="1">
-          <div class="pase-panel-cabecera"><span class="seccion-etiqueta">PASO 1</span><h3>Registro del transportista</h3><p>Estos datos identifican al responsable del traslado y permiten enviarle cada actualización de la fila virtual.</p></div>
+          <div class="pase-panel-cabecera"><span class="seccion-etiqueta">PASO 1</span><h3>Registro mínimo del transportista</h3><p>No necesitas volver a cargar documentos. Confirma únicamente quién conduce, la placa y el WhatsApp que recibirá las alertas.</p></div>
           <form id="pase-afiliacion" class="pase-formulario">
-            <label>Empresa o transportista<input required name="empresa" placeholder="Ej.: Transportes del Istmo"></label>
-            <label>RUC o identificación<input required name="identificacion" placeholder="Dato de ejemplo"></label>
             <label>Nombre del transportista<input required name="conductor" placeholder="Nombre completo"></label>
             <label>Placa del camión<input required name="placa" placeholder="AB1234" maxlength="12"></label>
             <label>Número de WhatsApp<input required name="telefono" type="tel" placeholder="+507 6000-0000"></label>
-            <label>Correo<input required name="correo" type="email" placeholder="transportista@empresa.com"></label>
             <label class="pase-consentimiento"><input required type="checkbox" name="notificaciones"><span><strong>Acepto el canal de alertas operativas</strong><small>GateFlow podrá enviar cambios de posición, preparación y autorización mediante el canal empresarial habilitado.</small></span></label>
             <p id="pase-afiliado-resumen" class="pase-resumen-linea"></p>
             <button class="pase-accion" type="submit">Registrar y continuar →</button>
@@ -410,20 +397,15 @@ MODULOS.push({
         </div>
 
         <div class="pase-panel" data-pase-panel="2" hidden>
-          <div class="pase-panel-cabecera"><span class="seccion-etiqueta">PASO 2</span><h3>Operación y cita</h3><p>GateFlow emite el turno únicamente cuando la documentación está completa.</p></div>
+          <div class="pase-panel-cabecera"><span class="seccion-etiqueta">PASO 2</span><h3>Confirma la operación liberada</h3><p>Esta información llega del Customer User. El transportista solo la verifica antes de entrar a la fila virtual.</p></div>
           <form id="pase-expediente" class="pase-formulario pase-expediente">
-            <label>Referencia de retiro<input required name="referencia" placeholder="BOOKING-0001"></label>
-            <label>Número de contenedor<input required name="contenedor" placeholder="ABCD1234567" maxlength="14"></label>
+            <label>Referencia de retiro<input required name="referencia" value="BOOKING-0001" readonly></label>
+            <label>Número de contenedor<input required name="contenedor" value="ABCD1234567" readonly maxlength="14"></label>
             <label>Operación<select required name="operacion"><option>Retiro de contenedor</option><option>Entrega de contenedor</option><option>Devolución de vacío</option><option>Doble transacción</option></select></label>
             <label>Horario asignado<select required name="horario"><option>10:15 – 10:30</option><option>10:30 – 10:45</option><option>10:45 – 11:00</option></select></label>
             <label>Carril asignado<select required name="carril"><option>03</option><option>02</option><option>04</option></select></label>
-            <div class="pase-validaciones">
-              <label><input type="checkbox" name="cita"><span><strong>Cita asignada</strong><small>Franja de llegada disponible</small></span></label>
-              <label><input type="checkbox" name="naviera"><span><strong>Naviera confirmó</strong><small>Orden de retiro liberada</small></span></label>
-              <label><input type="checkbox" name="aduana"><span><strong>Aduanas autorizó</strong><small>Controles completados</small></span></label>
-              <label><input type="checkbox" name="terminal"><span><strong>Terminal confirmó</strong><small>Carga lista y pagos validados</small></span></label>
-            </div>
-            <button class="pase-accion" type="submit">Emitir turno y QR →</button>
+            <div class="pase-expediente-liberado"><strong>✓ Expediente documental aprobado</strong><span>BL, liberación de naviera y autorización aduanera fueron gestionados por el Customer User.</span></div>
+            <button class="pase-accion" type="submit">Confirmar y abrir turno →</button>
           </form>
         </div>
 

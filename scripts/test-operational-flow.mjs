@@ -24,21 +24,36 @@ class D1Mock {
   batch(statements) { return statements.map((statement) => statement.run()); }
 }
 
+class R2Mock {
+  constructor() { this.objects = new Map(); }
+  async put(key, value, options = {}) {
+    const bytes = value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(await new Response(value).arrayBuffer());
+    this.objects.set(key, { bytes, options });
+  }
+  async get(key) {
+    const item = this.objects.get(key);
+    return item ? { body: item.bytes } : null;
+  }
+  async delete(key) { this.objects.delete(key); }
+}
+
 const source = join(process.cwd(), "dist", "server", "index.js");
 const modulePath = join(tmpdir(), `gateflow-worker-${Date.now()}.mjs`);
 copyFileSync(source, modulePath);
 const worker = (await import(`${pathToFileURL(modulePath).href}?v=${Date.now()}`)).default;
 const DB = new D1Mock();
-const env = { DB, OTP_PEPPER: "gateflow-test-secret", TERMINAL_ADMIN_EMAILS: "admin@gateflow.test" };
+const DOCUMENTS = new R2Mock();
+const env = { DB, DOCUMENTS, OTP_PEPPER: "gateflow-test-secret", TERMINAL_ADMIN_EMAILS: "admin@gateflow.test" };
 
-async function api(path, { method = "GET", token = "", body } = {}) {
+async function api(path, { method = "GET", token = "", body, formData } = {}) {
   const headers = { accept: "application/json" };
   if (token) headers.authorization = `Bearer ${token}`;
   if (body) headers["content-type"] = "application/json";
+  const payload = formData || (body ? JSON.stringify(body) : undefined);
   const response = await worker.fetch(new Request(`https://gateflow.test${path}`, {
-    method: body ? "POST" : method,
+    method: payload ? "POST" : method,
     headers,
-    body: body ? JSON.stringify(body) : undefined,
+    body: payload,
   }), env);
   return { status: response.status, data: await response.json() };
 }
@@ -74,6 +89,21 @@ result = await api("/api/customer/cargo-links", { token: customerToken, body: {
 assert.equal(result.status, 201, JSON.stringify(result.data));
 const cargoId = result.data.id;
 
+result = await api("/api/customer/requests", { token: customerToken, body: {
+  container: "ABCD1234567", reference: "BOOK-001", operation: "Retiro de importación", preferredDate: "2026-12-15", timeSlot: "10:00–12:00",
+} });
+assert.equal(result.status, 409, "No debe generar QR sin expediente documental aprobado");
+
+for (const type of ["bill_of_lading", "carrier_release", "customs_clearance"]) {
+  const formData = new FormData();
+  formData.set("cargoId", cargoId);
+  formData.set("documentType", type);
+  formData.set("file", new Blob([`Documento de prueba ${type}`], { type: "application/pdf" }), `${type}.pdf`);
+  result = await api("/api/customer/cargo-documents", { token: customerToken, formData });
+  assert.equal(result.status, 201, `${type}: ${JSON.stringify(result.data)}`);
+}
+assert.equal(DOCUMENTS.objects.size, 3);
+
 const now = new Date().toISOString();
 const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
 const terminalToken = "terminal-test-token";
@@ -95,6 +125,7 @@ assert.equal(result.status, 200, JSON.stringify(result.data));
 assert.equal(result.data.integrations.find((item) => item.id === "email").status, "pending");
 assert.equal(result.data.integrations.find((item) => item.id === "maps").status, "pending");
 assert.equal(result.data.integrations.find((item) => item.id === "whatsapp").status, "pending");
+assert.equal(result.data.integrations.find((item) => item.id === "documents").status, "connected");
 assert.ok(result.data.scope);
 
 result = await api("/api/public/whatsapp-status");
@@ -140,6 +171,21 @@ let webhookResponse = await worker.fetch(new Request(
 assert.equal(webhookResponse.status, 200);
 assert.equal(await webhookResponse.text(), "GATEFLOW_OK");
 
+result = await api("/api/terminal/cargo-links", { token: terminalToken });
+assert.equal(result.status, 200, JSON.stringify(result.data));
+const uploadedDocuments = result.data.cargo[0].documents;
+assert.equal(uploadedDocuments.filter((item) => item.status === "uploaded").length, 3);
+for (const document of uploadedDocuments) {
+  result = await api("/api/terminal/cargo-documents", { token: terminalToken, body: {
+    id: document.id, status: "approved", note: "Documento validado en la prueba integral.",
+  } });
+  assert.equal(result.status, 200, `${document.type}: ${JSON.stringify(result.data)}`);
+}
+
+result = await api("/api/customer/cargo-links", { token: customerToken });
+assert.equal(result.data.cargo[0].documents_summary.ready, true);
+assert.equal(result.data.cargo[0].documents_summary.approved, 3);
+
 result = await api("/api/terminal/cargo-links", { token: terminalToken, body: {
   id: cargoId, status: "ready", currentLocation: "Terminal Balboa · disponible", eta: "15 dic · 10:00", note: "Carga validada para la prueba integral.",
 } });
@@ -160,7 +206,7 @@ assert.equal(operation.qr_status, "red");
 assert.ok(operation.qr_token);
 
 result = await api("/api/public/pass/register", { body: {
-  id: operation.qr_public_id, token: operation.qr_token, carrierName: "Transportes Prueba",
+  id: operation.qr_public_id, token: operation.qr_token,
   driverName: "Transportista Prueba", driverPhone: "+50760000000", vehiclePlate: "AB1234", consent: true,
 } });
 assert.equal(result.status, 200, JSON.stringify(result.data));
@@ -172,7 +218,7 @@ assert.equal(result.data.operations[0].vehicle_plate, "AB1234");
 
 result = await api("/api/customer/operations", { token: customerToken });
 assert.equal(result.status, 200, JSON.stringify(result.data));
-assert.equal(result.data.operations[0].carrier_name, "Transportes Prueba");
+assert.equal(result.data.operations[0].carrier_name, "Transportista Prueba");
 assert.equal(result.data.operations[0].driver_phone, "+50760000000");
 assert.equal(result.data.operations[0].vehicle_plate, "AB1234");
 
@@ -245,4 +291,4 @@ assert.equal(result.data.pass.qr_status, "closed");
 
 globalThis.fetch = nativeFetch;
 
-console.log("OK: registro → carga → consentimiento → WhatsApp → webhook → QR verde → cierre");
+console.log("OK: cliente → documentos → aprobación → transportista mínimo → WhatsApp → QR verde → cierre");

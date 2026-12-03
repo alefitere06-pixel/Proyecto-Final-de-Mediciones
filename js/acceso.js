@@ -45,16 +45,33 @@ const GateFlowAcceso = (() => {
     const headers = { accept: "application/json" };
     if (opciones.body) headers["content-type"] = "application/json";
     if (sesion?.token) headers.authorization = `Bearer ${sesion.token}`;
+    const cuerpo = opciones.formData || (opciones.body ? JSON.stringify(opciones.body) : undefined);
     const respuesta = await fetch(ruta, {
-      method: opciones.method || (opciones.body ? "POST" : "GET"),
+      method: opciones.method || (cuerpo ? "POST" : "GET"),
       headers,
-      body: opciones.body ? JSON.stringify(opciones.body) : undefined,
+      body: cuerpo,
       cache: "no-store",
     });
     let datos = {};
     try { datos = await respuesta.json(); } catch (_) { datos = {}; }
     if (!respuesta.ok) throw new Error(datos.message || "No fue posible completar la operación.");
     return datos;
+  }
+
+  async function archivo(ruta) {
+    const sesion = leerSesion();
+    const headers = { accept: "application/pdf,image/png,image/jpeg,application/json" };
+    if (sesion?.token) headers.authorization = `Bearer ${sesion.token}`;
+    const respuesta = await fetch(ruta, { headers, cache: "no-store" });
+    if (!respuesta.ok) {
+      let datos = {};
+      try { datos = await respuesta.json(); } catch (_) { datos = {}; }
+      throw new Error(datos.message || "No fue posible abrir el documento.");
+    }
+    return {
+      blob: await respuesta.blob(),
+      nombre: respuesta.headers.get("x-gateflow-file-name") || "documento",
+    };
   }
 
   async function validarSesion(rol) {
@@ -463,5 +480,5 @@ const GateFlowAcceso = (() => {
     return rol === "terminal" ? mostrarAccesoTerminal(contenedor, alEntrar) : mostrarAccesoCliente(contenedor, alEntrar);
   }
 
-  return { usuarioActual, validarSesion, mostrarAcceso, cerrarSesion, escapar, api };
+  return { usuarioActual, validarSesion, mostrarAcceso, cerrarSesion, escapar, api, archivo };
 })();

@@ -84,15 +84,16 @@ El módulo 5 mide cuánto aporta cada palanca (gráfico cascada).
 | 3 | Truck Turn Time | Desglose del TTT por etapa y por hora |
 | 4 | Citas (TAS) | TAS dinámico: franjas, sin TAS vs con TAS, cumplimiento y no-show |
 | 5 | Mejora | A3 Lean y gráfico cascada de las 3 palancas |
-| 6 | Pase GateFlow | Afiliación del transportista, expediente único, fila virtual y QR firmado verificable |
+| 6 | Pase GateFlow | Registro mínimo del transportista, fila virtual y QR firmado verificable |
 | 7 | Terminal User | Acceso por rol, ocho KPI operativos, dos gráficas de decisión, controles de escenario y todas las áreas de análisis |
-| 8 | Customer User | Cuenta de cliente, solicitudes de movimiento, citas, expediente unificado y acceso al Pase QR |
+| 8 | Customer User | Cuenta de cliente, expediente documental, solicitudes de movimiento, citas y acceso al Pase QR |
 
 ### Pase GateFlow: un solo trámite de retiro
 El recorrido convierte las validaciones en un **expediente operativo persistente** que conecta Customer User,
-Terminal User y el transportista. La solicitud del cliente crea una operación trazable; la terminal aprueba la
-cita, activa la fila virtual y controla el semáforo; el transportista registra empresa, responsable, WhatsApp y placa desde
-el enlace firmado del pase.
+Terminal User y el transportista. El **Customer User** carga el documento de transporte (BL), la liberación de
+naviera u orden de retiro y la autorización o levante aduanero. El **Terminal User** revisa cada archivo y puede
+aprobarlo u observarlo con una nota. Solo cuando los tres documentos están aprobados se habilitan la solicitud de
+movimiento, la operación y el QR. El transportista completa únicamente nombre, WhatsApp, placa y consentimiento.
 
 El QR oficial contiene un enlace público con identificador y firma, no documentos ni referencias de la carga.
 Rojo significa no acercarse, amarillo prepararse, verde ingreso autorizado y cerrado impide reutilizarlo. La
@@ -127,24 +128,24 @@ la plantilla y una prueba controlada con un destinatario autorizado.
 
 ### Seguridad por tipo de usuario
 - **Customer User:** registro libre con cualquier correo válido, clave derivada con PBKDF2, bloqueo temporal por
-  intentos fallidos y recuperación por correo.
+  intentos fallidos, recuperación por correo y responsabilidad sobre los documentos de liberación de la carga.
 - **Terminal User:** el correo debe ser autorizado previamente por un administrador y después recibe un código
   temporal de seis dígitos. El código no sustituye la lista de autorización.
-- **Transportista:** puede registrar responsable y vehículo únicamente desde un pase firmado asociado a un
-  expediente activo.
+- **Transportista:** completa un registro mínimo —nombre, WhatsApp, placa y consentimiento— únicamente desde un
+  pase firmado asociado a un expediente documental aprobado.
 - **Consulta pública:** muestra solo el estado general de la carga o del pase; no expone documentos, booking,
   teléfono ni datos internos del terminal.
 
 ### Prueba integral reproducible
-Después de construir el Worker, la prueba recorre registro, carga, validación, expediente, afiliación del
-transportista, fila, QR verde, rechazo de firma incorrecta y cierre:
+Después de construir el Worker, la prueba recorre registro, carga, subida y aprobación de documentos, registro
+mínimo del transportista, fila, QR verde, rechazo de firma incorrecta y cierre:
 
 ```powershell
 node scripts/build-static-worker.js
 node scripts/test-operational-flow.mjs
 ```
 
-Resultado esperado: `OK: registro → carga → validación → expediente → fila → QR verde → cierre`.
+Resultado esperado: `OK: cliente → documentos → aprobación → transportista mínimo → WhatsApp → QR verde → cierre`.
 
 ### Aporte de `tejadaoperaciones-star`: plan de ventanilla adicional
 El Módulo 2 permite activar una **ventanilla adicional únicamente en horas pico**

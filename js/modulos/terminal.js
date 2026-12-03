@@ -629,6 +629,7 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
           ${operaciones.length ? operaciones.map((item) => `
             <article class="terminal-expediente estado-${GateFlowAcceso.escapar(item.qr_status)}">
               <header><div><span>${GateFlowAcceso.escapar(item.id)} · ${GateFlowAcceso.escapar(item.qr_public_id)}</span><h4>${GateFlowAcceso.escapar(item.container_number)}</h4></div><b>${GateFlowAcceso.escapar(item.status_label)}</b></header>
+              <div class="terminal-expediente-documental ${item.documents_ready ? "listo" : "bloqueado"}"><strong>${item.documents_ready ? "Expediente documental aprobado" : "QR bloqueado por documentación"}</strong><span>${item.documents_ready ? "La operación puede avanzar a fila y autorización." : "El Customer User debe completar y aprobar sus documentos."}</span></div>
               <div class="terminal-carga-identidad">
                 <p><span>Cliente</span><strong>${GateFlowAcceso.escapar(item.customer_name)}</strong><small>${GateFlowAcceso.escapar(item.customer_email)}</small></p>
                 <p><span>Empresa transportista</span><strong>${GateFlowAcceso.escapar(item.carrier_name || "Pendiente")}</strong><small>${GateFlowAcceso.escapar(item.driver_name || "Responsable no registrado")}</small></p>
@@ -662,6 +663,22 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
                 <p><span>${GateFlowAcceso.escapar(carga.document_type)}</span><strong>${GateFlowAcceso.escapar(carga.document_reference)}</strong></p>
                 <p><span>Última actualización</span><strong>${GateFlowAcceso.escapar(new Date(carga.updated_at).toLocaleString("es-PA"))}</strong></p>
               </div>
+              <section class="terminal-documentos-carga">
+                <header><div><span>EXPEDIENTE DEL CUSTOMER USER</span><strong>${carga.documents_summary?.approved || 0} de ${carga.documents_summary?.required || 3} aprobados</strong></div><b class="${carga.documents_summary?.ready ? "listo" : "pendiente"}">${carga.documents_summary?.ready ? "QR habilitable" : "QR bloqueado"}</b></header>
+                <div class="terminal-documentos-lista">
+                  ${(carga.documents || []).map((documento) => `
+                    <article class="terminal-documento estado-${GateFlowAcceso.escapar(documento.status)}">
+                      <div><strong>${GateFlowAcceso.escapar(documento.label)}</strong><span>${GateFlowAcceso.escapar(documento.status_label)}</span><small>${GateFlowAcceso.escapar(documento.original_name || "No cargado")}</small>${documento.review_note ? `<p>${GateFlowAcceso.escapar(documento.review_note)}</p>` : ""}</div>
+                      ${documento.id ? `<button type="button" data-terminal-abrir-documento="${GateFlowAcceso.escapar(documento.id)}">Ver archivo</button>
+                      <form data-terminal-revisar-documento>
+                        <input type="hidden" name="id" value="${GateFlowAcceso.escapar(documento.id)}">
+                        <select name="estado" aria-label="Estado de ${GateFlowAcceso.escapar(documento.label)}"><option value="approved" ${documento.status === "approved" ? "selected" : ""}>Aprobado</option><option value="observed" ${documento.status === "observed" ? "selected" : ""}>Requiere corrección</option></select>
+                        <input name="nota" maxlength="220" value="${GateFlowAcceso.escapar(documento.review_note || "")}" placeholder="Nota para el cliente">
+                        <button type="submit">Guardar revisión</button>
+                      </form>` : `<em>El cliente todavía no ha cargado este documento.</em>`}
+                    </article>`).join("")}
+                </div>
+              </section>
               <form class="terminal-carga-form" data-actualizar-carga>
                 <input type="hidden" name="id" value="${GateFlowAcceso.escapar(carga.id)}">
                 <label>Estado confirmado<select name="estado">${opcionesEstado.map(([valor, etiqueta]) => `<option value="${valor}" ${carga.status === valor ? "selected" : ""}>${etiqueta}</option>`).join("")}</select></label>
@@ -694,6 +711,41 @@ async function renderCargasClientesTerminal(panel, aviso = "") {
         window.alert(error.message);
         boton.disabled = false;
         boton.textContent = "Guardar estado del expediente";
+      }
+    }));
+
+    panel.querySelectorAll("[data-terminal-abrir-documento]").forEach((boton) => boton.addEventListener("click", async () => {
+      boton.disabled = true;
+      try {
+        const archivo = await GateFlowAcceso.archivo(`/api/terminal/cargo-documents/file?id=${encodeURIComponent(boton.dataset.terminalAbrirDocumento)}`);
+        const url = URL.createObjectURL(archivo.blob);
+        const enlace = document.createElement("a");
+        enlace.href = url;
+        enlace.target = "_blank";
+        enlace.rel = "noopener";
+        enlace.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } catch (error) { window.alert(error.message); }
+      finally { boton.disabled = false; }
+    }));
+
+    panel.querySelectorAll("[data-terminal-revisar-documento]").forEach((formulario) => formulario.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      const valores = new FormData(evento.currentTarget);
+      const boton = evento.currentTarget.querySelector("button[type='submit']");
+      boton.disabled = true;
+      boton.textContent = "Guardando…";
+      try {
+        const respuesta = await GateFlowAcceso.api("/api/terminal/cargo-documents", { body: {
+          id: String(valores.get("id") || ""),
+          status: String(valores.get("estado") || ""),
+          note: String(valores.get("nota") || "").trim(),
+        } });
+        await renderCargasClientesTerminal(panel, respuesta.message);
+      } catch (error) {
+        window.alert(error.message);
+        boton.disabled = false;
+        boton.textContent = "Guardar revisión";
       }
     }));
 
